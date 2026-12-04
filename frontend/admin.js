@@ -8,6 +8,9 @@ const reauthDialog = document.getElementById("reauth");
 let me = null;
 
 /* ------------------------------------------------------------------ helpers */
+// append() and replaceChildren() turn an array into the text "[object …]", so flatten first.
+const nodes = (list) => list.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false);
+
 function h(tag, props, ...children) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props || {})) {
@@ -16,7 +19,7 @@ function h(tag, props, ...children) {
     else if (v === true) el.setAttribute(k, "");
     else if (v !== false && v !== null && v !== undefined) el.setAttribute(k, v);
   }
-  el.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
+  el.append(...nodes(children));
   return el;
 }
 
@@ -77,7 +80,7 @@ async function api(path, { method = "GET", body } = {}) {
 }
 
 function openDialog(el, title, ...content) {
-  el.replaceChildren(h("h2", null, title), ...content);
+  el.replaceChildren(h("h2", null, title), ...nodes(content));
   if (!el.open) el.showModal();
 }
 

@@ -1,0 +1,188 @@
+# Casewright User Guide
+
+**Casewright turns news articles, reports and your own spoken ideas into complete, classroom-ready teaching cases.**
+This guide is written for faculty. You do not need any experience with AI or technology to use it.
+
+---
+
+## 1. What Casewright does
+
+You give Casewright a real-world business story. Casewright gives you back a full **case package**:
+
+| Part | What it contains | Who sees it |
+|---|---|---|
+| **Case narrative** | A story built around a named protagonist who must make a decision, with industry and company background, and a closing that restates the decision without answering it | Students |
+| **Exhibits** | 3 to 5 numbered tables (financials, market data, customer data, timelines) that students can calculate with | Students |
+| **Stakeholder perspectives** | 4 to 7 people or groups affected by the decision, their interests, positions and a short quote | Students |
+| **Teaching note** | Synopsis, learning objectives, assignment questions, an 80-minute session plan, model answers, a quantitative walkthrough, a board plan, an epilogue and a grading rubric | You only (unless you choose to share it) |
+| **Quality check** | An automatic editorial review: does the case have a clear dilemma, do the numbers add up, which details were invented to make it teachable | You only |
+
+There are two ways to get a case:
+
+* **Method 1, you bring the story.** You found an article, a report or have an idea. Casewright writes the case.
+* **Method 2, Casewright finds the story.** You tell Casewright the industries and topics you teach. Every 6 hours it reads the news, picks out the events that would make strong cases, and emails you. You click **Draft as case**.
+
+---
+
+## 2. Getting started (2 minutes)
+
+1. Open Casewright in your web browser (Chrome, Edge, Safari or Firefox). Your administrator will give you the address.
+2. Click **Create a free account**. Enter your name, institution (optional), email and a password of at least 8 characters.
+3. You arrive on the **Home** page. It has two big buttons:
+   * **Create a new case** (Method 1)
+   * **Set up case ideas** (Method 2)
+
+The menu at the top is always there: **Home, New case, My cases, Case ideas, Inbox, Help**.
+
+> If you see a yellow **Demo mode** bar, the AI is not switched on yet. Casewright will show a sample case so you can practise. Ask your administrator to add the AI key (see section 9).
+
+---
+
+## 3. Method 1: Create a case from a source
+
+### Step 1: Choose your source
+
+Click **New case**. Pick one of the four large tiles:
+
+| Tile | When to use it | What to do |
+|---|---|---|
+| 🔗 **Web link** | You have an online article | Paste the full address (it starts with `https://`) |
+| 📄 **Upload a file** | You have a PDF, Word file, text file, or a voice memo from your phone | Click the box and choose the file, or drag it in. Up to 25 MB |
+| 🎤 **Speak** | You want to describe a situation in your own words | Press the microphone, talk, press it again to stop. Correct the text if needed |
+| ⌨️ **Type or paste** | You have notes, or the article is behind a paywall | Paste or type at least a few sentences |
+
+Then click **Continue**. Casewright reads the source. This takes 20 to 60 seconds.
+
+**What makes a good source?** A story where a company or organisation faces a real choice: whether to enter a market, respond to a competitor, fix a crisis, change strategy, raise money, restructure. The more facts and numbers it has, the better the exhibits.
+
+### Step 2: Check the teaching context
+
+Casewright shows a short summary of what it read and a **case potential** score. It has already filled in:
+
+* **Industry** (for example Retail)
+* **Business function** (for example Marketing)
+* **Protagonist's role** (who makes the decision, for example Chief Customer Officer)
+* **Organisation maturity** (Start-up, Scale-up, Established, Mature incumbent, Turnaround, Family business, State-owned)
+* **Geography** (for example India)
+
+Change anything that doesn't fit your course: click a box and pick from the list, or type your own. You can also set:
+
+* **Students**: MBA/PGDM, Undergraduate, Executive education, PhD
+* **Case length**: Short (about 1,500 words), Standard (about 3,000), Long (about 5,000)
+* **Company names**: keep real names, or disguise the company
+* **Course** and **Language**
+* **Anything else to emphasise**, in plain words, for example *"Make students calculate break-even"*
+
+Click **✨ Write my case**.
+
+### Step 3: Casewright writes the case
+
+You see a progress bar with six stages:
+
+1. Reading and analysing your source
+2. Designing the decision dilemma
+3. Writing the case narrative
+4. Building stakeholder views and exhibits
+5. Writing the teaching note
+6. Running quality checks
+
+It usually takes **3 to 8 minutes**. You can close the page. A message arrives in your **Inbox** (and by email, if your institution has set email up) when the case is ready.
+
+---
+
+## 4. Review and edit your case
+
+Open the case from **Home** or **My cases**. The tabs across the top are:
+
+**Case · Exhibits · Stakeholders · Teaching note · Quality check · Source**
+
+### Edit by hand
+1. Click **✏️ Edit**. Everything you can change turns light yellow.
+2. Click into any text and type, just like a word processor. Table cells in Exhibits are editable too.
+3. Click **Save changes**.
+
+### Edit by asking the AI
+On the Case, Exhibits, Stakeholders and Teaching note tabs there is a box marked **✨ Improve with AI**. Type what you want in plain words and press the button. Examples:
+
+* *"Make the opening more dramatic."*
+* *"Add a paragraph about the competitor's response."*
+* *"Convert all figures to US dollars."*
+* *"Add a 5-year income statement exhibit."*
+* *"Turn the session plan into a 60-minute class."*
+* *"Add a role-play exercise for the board meeting."*
+
+A revision takes 1 to 3 minutes.
+
+### Nothing is ever lost
+Every save and every AI revision is kept. Click **⋯** then pick any earlier version and press **Restore**.
+
+### Check the Quality tab before teaching
+The Quality check lists any problems and, importantly, **every illustrative (invented) detail**. Casewright fills gaps to make a case teachable (for example a quote from the CFO, or a cost figure). These are always labelled. Read them, and change anything you're not comfortable presenting.
+
+---
+
+## 5. Share the case with students
+
+1. Click **🔗 Share with students**.
+2. Tick **Turn on the student link**, then click **Update**.
+3. Click **Copy link** and paste it into your LMS (Moodle, Canvas, Blackboard, Google Classroom), an email, or WhatsApp.
+
+Students open the link in any browser without an account. They see the case, exhibits and stakeholder perspectives only. They never see the teaching note, unless you tick **Also include the teaching note** (meant for co-instructors). To stop sharing, untick the box and click **Update**; the link stops working immediately.
+
+## 6. Download or print
+
+Click **⬇️ Download**:
+
+* **Student case + exhibits (Word)**
+* **Teaching note only (Word)**
+* **Full package (Word)**
+* **Print or save as PDF** (prints the tab you're on; choose "Save as PDF" as the printer)
+
+Word files open in Microsoft Word, Google Docs and LibreOffice, so you can add your institution's template and logo.
+
+---
+
+## 7. Method 2: Let Casewright find case ideas
+
+### Create a watchlist
+1. Click **Case ideas**, then **+ New watchlist**.
+2. Fill in:
+   * **Name**: for example *Indian retail and consumer brands*
+   * **Industries**: for example *Retail, FMCG*
+   * **Keywords or company names**: for example *customer loyalty, acquisition, layoffs, Tata*
+   * **Countries or regions** (optional): for example *India*
+   * **Minimum score**: only ideas scoring at least this are shown (60 is a good start; raise it if you get too many)
+3. Click **Save**. Click **Check now** to see results straight away.
+
+### What happens automatically
+Every 6 hours Casewright reads the news for each watchlist, asks the AI to score every new story from 0 to 100 for case-worthiness (a named organisation, an open decision, trade-offs a class could debate, enough public information), and sends you an **email digest** plus an **Inbox** message with the best ones.
+
+### Turn an idea into a case
+Each idea shows its score, headline, the possible dilemma and why it scored well.
+* **✨ Draft as case** starts Method 1 with that story as the source. Casewright reads the article, and if the site blocks it, researches the event from other reputable reports.
+* **Not interested** hides it.
+* Click the headline to read the original article.
+
+---
+
+## 8. Frequently asked questions
+
+**Is the case factually accurate?** Facts and figures taken from your source are kept accurate, and the Source tab lists every figure with the exact wording it came from. Details added to make the case teachable are labelled as illustrative in the exhibits and listed on the Quality tab. Always read the case before you teach it, just as you would review a colleague's draft.
+
+**Can I use real company names?** Yes, the default uses the names in your source. For sensitive situations choose **Disguise the company** in step 2.
+
+**The website link didn't work.** Many news sites block automated reading or have paywalls. Save the article as PDF (in your browser: Print, then Save as PDF) and upload it, or copy the text and use **Type or paste**.
+
+**The microphone button is missing.** Live dictation works in Chrome and Edge. In other browsers, record a voice memo on your phone and upload it, or type.
+
+**How long does a case take?** Reading the source: under a minute. Writing the full package: 3 to 8 minutes.
+
+**Who can see my cases?** Only you, unless you turn on the student link for a specific case.
+
+**Can I write cases in other languages?** Yes. Type the language in step 2 (for example Hindi, Spanish, French).
+
+---
+
+## 9. For administrators
+
+See `DEPLOYMENT.md` for installation. To switch on real AI generation, set `ANTHROPIC_API_KEY` in the server's `.env` file and restart. To switch on email alerts, fill in the `SMTP_*` settings.

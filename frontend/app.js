@@ -1,0 +1,644 @@
+/* Casewright front end: a small hash-routed single-page app, no build step. */
+"use strict";
+
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const app = $("#app");
+const state = { me: null, status: null, wizard: null, poll: null };
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const when = (t) => { if (!t) return ""; const d = new Date(t * 1000); return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) + ", " + d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }); };
+
+function toast(msg, err = false) {
+  const t = $("#toast"); t.textContent = msg; t.className = "show" + (err ? " err" : "");
+  clearTimeout(t._h); t._h = setTimeout(() => (t.className = ""), err ? 6000 : 3000);
+}
+
+async function api(path, opts = {}) {
+  const o = { credentials: "same-origin", ...opts };
+  if (o.json !== undefined) { o.body = JSON.stringify(o.json); o.headers = { "Content-Type": "application/json" }; delete o.json; }
+  const r = await fetch(path, o);
+  if (r.status === 401 && !path.startsWith("/api/auth")) { state.me = null; location.hash = "#/login"; throw new Error("Please sign in."); }
+  const ct = r.headers.get("content-type") || "";
+  const data = ct.includes("json") ? await r.json() : await r.text();
+  if (!r.ok) {
+    let msg = data && data.detail ? data.detail : "Something went wrong.";
+    if (Array.isArray(msg)) msg = msg.map((d) => d.msg).join(". ");
+    throw new Error(msg);
+  }
+  return data;
+}
+
+function busy(btn, on, label) {
+  if (!btn) return;
+  if (on) { btn._label = btn.innerHTML; btn.disabled = true; btn.innerHTML = `<span class="spinner"></span> ${label || "Working…"}`; }
+  else { btn.disabled = false; btn.innerHTML = btn._label || btn.innerHTML; }
+}
+
+function modal(html) { $("#modalCard").innerHTML = html; $("#modal").hidden = false; return $("#modalCard"); }
+function closeModal() { $("#modal").hidden = true; }
+$("#modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeModal(); });
+
+/* ------------------------------------------------------------------ options */
+const OPTS = {
+  industry: ["Retail", "E-commerce", "FMCG / Consumer goods", "Banking & Financial services", "Insurance", "Fintech", "Technology & Software", "Telecom", "Healthcare & Pharma", "Automotive", "Manufacturing", "Energy & Utilities", "Infrastructure & Real estate", "Media & Entertainment", "Education", "Hospitality & Travel", "Aviation", "Agriculture & Food", "Logistics", "Public sector / Government", "Non-profit / Social enterprise"],
+  function: ["Strategy", "Marketing", "Finance", "Accounting", "Operations & Supply chain", "Human resources", "Information systems & Analytics", "Entrepreneurship", "Leadership & Organisational behaviour", "Business ethics & Sustainability", "International business"],
+  role: ["CEO / Managing Director", "Founder", "CFO", "CMO / Head of Marketing", "COO", "CHRO / Head of HR", "CTO / CIO", "Business unit head", "Product manager", "Brand manager", "Plant manager", "Regional sales manager", "Board member", "Public official"],
+  maturity: ["Start-up", "Growth / Scale-up", "Established", "Mature incumbent", "Turnaround / Crisis", "Family business", "State-owned enterprise"],
+  geography: ["India", "United States", "United Kingdom", "Europe", "Southeast Asia", "Middle East", "Africa", "Latin America", "China", "Global"],
+};
+
+/* ------------------------------------------------------------------ router */
+const routes = [
+  [/^#\/login$/, viewLogin, true], [/^#\/register$/, viewRegister, true], [/^#\/s\/(.+)$/, viewShared, true],
+  [/^#\/?$/, viewHome], [/^#\/new$/, viewNew], [/^#\/cases$/, viewCases], [/^#\/case\/([\w]+)$/, viewCase],
+  [/^#\/monitor$/, viewMonitor], [/^#\/inbox$/, viewInbox], [/^#\/settings$/, viewSettings],
+  [/^#\/help(?:\/([\w-]+))?$/, viewHelp],
+];
+
+async function router() {
+  clearInterval(state.poll);
+  const h = location.hash || "#/";
+  if (!state.status) state.status = await api("/api/status").catch(() => ({}));
+  for (const [re, fn, isPublic] of routes) {
+    const m = h.match(re);
+    if (!m) continue;
+    if (!isPublic && !state.me) {
+      try { state.me = await api("/api/me"); } catch { return; }
+    }
+    $("#topbar").hidden = !state.me || h.startsWith("#/s/");
+    $("#demoBanner").hidden = !state.status.demo_mode || !state.me || h.startsWith("#/s/");
+    if (state.me) { $("#username").textContent = state.me.name; updateUnread(); }
+    $$("#nav a").forEach((a) => a.classList.toggle("active", h.startsWith(a.getAttribute("href")) && (a.getAttribute("href") !== "#/" || h === "#/" || h === "")));
+    $("#nav").classList.remove("open");
+    window.scrollTo(0, 0);
+    try { await fn(...m.slice(1)); } catch (e) { app.innerHTML = `<div class="card"><h2>Sorry, that didn't work</h2><p>${esc(e.message)}</p><a class="btn" href="#/">Go home</a></div>`; }
+    app.focus({ preventScroll: true });
+    return;
+  }
+  location.hash = "#/";
+}
+window.addEventListener("hashchange", router);
+$("#menuBtn").onclick = () => $("#nav").classList.toggle("open");
+$("#logout").onclick = $("#logout2").onclick = async (e) => { e.preventDefault(); await api("/api/auth/logout", { method: "POST" }); state.me = null; location.hash = "#/login"; };
+
+async function updateUnread() {
+  try { const me = await api("/api/me"); state.me = me; const b = $("#unread"); b.hidden = !me.unread; b.textContent = me.unread; } catch {}
+}
+
+/* ------------------------------------------------------------------ auth */
+function authShell(form) {
+  return `<div class="auth-wrap">
+    <div>
+      <h1>Teaching cases from today's news, in minutes.</h1>
+      <p class="muted" style="font-size:1.15rem">Casewright reads an article, report or your own spoken idea and writes a complete, decision-focused case package for your class.</p>
+      <ul>
+        <li><b>Case narrative</b> with a protagonist and a real dilemma</li>
+        <li><b>Stakeholder perspectives</b> and <b>quantitative exhibits</b></li>
+        <li><b>Teaching note</b> with session plan, model answers and rubric</li>
+        <li><b>Case ideas</b> found for you every 6 hours and sent by email</li>
+      </ul>
+    </div>
+    <div class="card">${form}</div></div>`;
+}
+
+function viewLogin() {
+  app.innerHTML = authShell(`<h2>Sign in</h2>
+    <form id="f"><div class="field"><label for="em">Email</label><input id="em" type="email" required autocomplete="email"></div>
+    <div class="field"><label for="pw">Password</label><input id="pw" type="password" required autocomplete="current-password"></div>
+    <button class="btn big" style="width:100%">Sign in</button></form>
+    <p class="muted" style="margin-top:16px">New here? <a href="#/register">Create a free account</a></p>`);
+  $("#f").onsubmit = async (e) => {
+    e.preventDefault(); const b = $("#f button"); busy(b, true, "Signing in…");
+    try { await api("/api/auth/login", { method: "POST", json: { email: $("#em").value, password: $("#pw").value } }); state.me = null; location.hash = "#/"; }
+    catch (err) { toast(err.message, true); busy(b, false); }
+  };
+}
+
+function viewRegister() {
+  app.innerHTML = authShell(`<h2>Create your account</h2>
+    <form id="f"><div class="field"><label for="nm">Your name</label><input id="nm" type="text" required placeholder="Prof. A. Sharma"></div>
+    <div class="field"><label for="in">Institution <span class="hint">(optional)</span></label><input id="in" type="text"></div>
+    <div class="field"><label for="em">Email</label><input id="em" type="email" required></div>
+    <div class="field"><label for="pw">Password <span class="hint">(at least 8 characters)</span></label><input id="pw" type="password" minlength="8" required></div>
+    <button class="btn big" style="width:100%">Create account</button></form>
+    <p class="muted" style="margin-top:16px">Already registered? <a href="#/login">Sign in</a></p>`);
+  $("#f").onsubmit = async (e) => {
+    e.preventDefault(); const b = $("#f button"); busy(b, true, "Creating…");
+    try {
+      await api("/api/auth/register", { method: "POST", json: { name: $("#nm").value, institution: $("#in").value, email: $("#em").value, password: $("#pw").value } });
+      state.me = null; location.hash = "#/"; setTimeout(() => toast("Welcome to Casewright!"), 300);
+    } catch (err) { toast(err.message, true); busy(b, false); }
+  };
+}
+
+/* ------------------------------------------------------------------ home */
+async function viewHome() {
+  const [cases, events] = await Promise.all([api("/api/cases"), api("/api/events?status=new")]);
+  const first = state.me.name.split(" ").filter((w) => !/^(prof|dr|mr|ms|mrs)\.?$/i.test(w))[0] || state.me.name;
+  app.innerHTML = `
+    <h1>Hello, ${esc(first)}</h1>
+    <p class="muted">What would you like to do today?</p>
+    <div class="hero">
+      <div class="card"><div class="icon">✍️</div><h2>Write a case from a source</h2>
+        <p class="muted">Paste a news link, upload a PDF or Word file, or simply speak about a business situation. Casewright writes the full case package.</p>
+        <a class="btn big" href="#/new">Create a new case</a></div>
+      <div class="card"><div class="icon">🔔</div><h2>Find case ideas automatically</h2>
+        <p class="muted">Tell Casewright the industries and topics you teach. It checks the news every ${state.status.scan_hours || 6} hours and emails you the best case-worthy events.</p>
+        <a class="btn big ghost" href="#/monitor">${events.length ? `See ${events.length} new idea${events.length > 1 ? "s" : ""}` : "Set up case ideas"}</a></div>
+    </div>
+    <div class="card"><div class="case-head"><h2 style="margin:0">Recent cases</h2><a href="#/cases">View all</a></div>
+      ${cases.length ? cases.slice(0, 6).map(caseRow).join("") : `<div class="empty"><p>You haven't created a case yet.</p><a class="btn" href="#/new">Create your first case</a> &nbsp; <a href="#/help/quick-start">Read the 3-minute guide</a></div>`}
+    </div>`;
+  if (cases.some((c) => c.status === "running" || c.status === "queued")) state.poll = setInterval(() => location.hash === "#/" && viewHome(), 5000);
+}
+
+const STATUS_LABEL = { ready: "Ready", running: "Writing…", queued: "Waiting", failed: "Needs attention" };
+function caseRow(c) {
+  const ctx = c.context || {};
+  return `<div class="case-item"><div><a href="#/case/${c.id}">${esc(c.title)}</a>
+    <div class="small muted">${esc([ctx.industry, ctx.function, ctx.geography].filter(Boolean).join(" · "))} · updated ${when(c.updated_at)}</div></div>
+    <span class="pill ${c.status}">${STATUS_LABEL[c.status] || c.status}${c.status === "running" ? " " + c.progress + "%" : ""}</span></div>`;
+}
+
+async function viewCases() {
+  const cases = await api("/api/cases");
+  app.innerHTML = `<div class="case-head"><h1>My cases</h1><a class="btn" href="#/new">+ New case</a></div>
+    <div class="card">${cases.length ? `<input type="text" id="q" placeholder="Search your cases…" style="margin-bottom:10px"><div id="list"></div>` : `<div class="empty"><p>No cases yet.</p><a class="btn" href="#/new">Create your first case</a></div>`}</div>`;
+  if (!cases.length) return;
+  const draw = () => { const q = $("#q").value.toLowerCase(); $("#list").innerHTML = cases.filter((c) => (c.title + JSON.stringify(c.context)).toLowerCase().includes(q)).map(caseRow).join("") || `<p class="muted">No match.</p>`; };
+  $("#q").oninput = draw; draw();
+}
+
+/* ------------------------------------------------------------------ Method 1 wizard */
+function steps(n) {
+  const names = ["Choose your source", "Check the context", "Write the case"];
+  return `<div class="steps">${names.map((s, i) => `<div class="step ${i + 1 === n ? "on" : i + 1 < n ? "done" : ""}"><b>${i + 1 < n ? "✓" : i + 1}</b>${s}</div>`).join("")}</div>`;
+}
+
+function viewNew() {
+  state.wizard = { kind: "url" };
+  drawSourceStep();
+}
+
+function drawSourceStep() {
+  const w = state.wizard;
+  app.innerHTML = `<h1>Create a new case</h1>${steps(1)}
+    <div class="card">
+      <h2>Step 1. What should the case be based on?</h2>
+      <p class="muted">Pick one. You can use a news article, a document, your voice, or typed notes.</p>
+      <div class="tiles" role="tablist">
+        ${[["url", "🔗", "Web link", "News or magazine article"], ["file", "📄", "Upload a file", "PDF, Word, text or audio"], ["voice", "🎤", "Speak", "Describe the situation aloud"], ["text", "⌨️", "Type or paste", "Notes or article text"]]
+          .map(([k, i, t, d]) => `<button class="tile ${w.kind === k ? "on" : ""}" data-k="${k}" role="tab"><span class="t-icon">${i}</span><strong>${t}</strong><span class="small">${d}</span></button>`).join("")}
+      </div>
+      <div id="srcInput"></div>
+      <div class="actions"><button class="btn big" id="next">Continue →</button><span class="muted small" id="nextHint"></span></div>
+    </div>`;
+  $$(".tile").forEach((b) => (b.onclick = () => { w.kind = b.dataset.k; drawSourceStep(); }));
+  const box = $("#srcInput");
+  if (w.kind === "url") {
+    box.innerHTML = `<div class="field"><label for="url">Paste the article's web address</label><input id="url" type="url" placeholder="https://www.example.com/news/company-faces-…" value="${esc(w.url || "")}"></div>
+      <div class="tip">Example: a business newspaper story about a company facing a tough decision. If the site has a paywall, download it as PDF and use <b>Upload a file</b>.</div>`;
+  } else if (w.kind === "file") {
+    box.innerHTML = `<label class="drop" id="drop" for="file"><div style="font-size:2rem">⬆️</div><b>Click to choose a file</b> or drag it here<div class="small muted">PDF, Word (.docx), text (.txt) or audio (.mp3, .m4a, .wav) up to 25 MB</div><div id="fname" style="margin-top:8px;font-weight:600"></div></label>
+      <input id="file" type="file" accept=".pdf,.docx,.txt,.md,.mp3,.m4a,.wav,.ogg,.webm,.mp4,.aac" hidden>`;
+    const drop = $("#drop"), fi = $("#file");
+    const pick = (f) => { w.file = f; $("#fname").textContent = f ? "Selected: " + f.name : ""; };
+    fi.onchange = () => pick(fi.files[0]);
+    drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
+    drop.ondragleave = () => drop.classList.remove("over");
+    drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); pick(e.dataTransfer.files[0]); };
+    if (w.file) pick(w.file);
+  } else if (w.kind === "voice") {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    box.innerHTML = `<div style="text-align:center;margin:10px 0 20px">
+        ${SR ? `<button class="mic" id="mic" aria-label="Start speaking">🎤</button><p id="micHint" class="muted" style="margin-top:10px">Press the microphone and describe the business situation. Press again to stop.</p>` : `<p class="muted">Live dictation works in Chrome and Edge. In this browser, record a voice memo on your phone and use <b>Upload a file</b>, or type below.</p>`}
+      </div>
+      <div class="field"><label for="txt">What you said <span class="hint">(you can correct it here)</span></label><textarea id="txt" rows="8" placeholder="For example: A major Indian retail company is struggling with declining customer loyalty despite expanding its digital presence…">${esc(w.text || "")}</textarea></div>
+      <div class="tip">Tip: mention the company or industry, what happened, the numbers you know, and the decision the manager faces.</div>`;
+    if (SR) setupDictation(SR);
+  } else {
+    box.innerHTML = `<div class="field"><label for="txt">Paste the article text or type your notes</label><textarea id="txt" rows="12" placeholder="Paste text here…">${esc(w.text || "")}</textarea></div>`;
+  }
+  $("#next").onclick = readSource;
+}
+
+function setupDictation(SR) {
+  const rec = new SR(); rec.continuous = true; rec.interimResults = true; rec.lang = navigator.language || "en-IN";
+  let on = false, base = "";
+  const mic = $("#mic"), txt = $("#txt");
+  rec.onresult = (e) => {
+    let fin = "", interim = "";
+    for (let i = e.resultIndex; i < e.results.length; i++) { const t = e.results[i][0].transcript; if (e.results[i].isFinal) fin += t + " "; else interim += t; }
+    base += fin; txt.value = (base + interim).trim();
+  };
+  rec.onend = () => { if (on) rec.start(); };
+  rec.onerror = (e) => { if (e.error === "not-allowed") { toast("Please allow microphone access in your browser.", true); on = false; mic.classList.remove("rec"); } };
+  mic.onclick = () => {
+    on = !on; mic.classList.toggle("rec", on);
+    $("#micHint").textContent = on ? "Listening… speak naturally. Press again when you're done." : "Stopped. Check the text below, then press Continue.";
+    if (on) { base = txt.value ? txt.value + " " : ""; rec.start(); } else rec.stop();
+  };
+}
+
+async function readSource() {
+  const w = state.wizard, b = $("#next");
+  const fd = new FormData(); fd.append("kind", w.kind);
+  if (w.kind === "url") { w.url = $("#url").value.trim(); if (!w.url) return toast("Please paste a web address.", true); fd.append("url", w.url); }
+  else if (w.kind === "file") { if (!w.file) return toast("Please choose a file.", true); fd.append("file", w.file); }
+  else { w.text = $("#txt").value.trim(); if (w.text.length < 200) return toast("Please add a little more detail: at least a few sentences.", true); fd.append("text", w.text); }
+  busy(b, true, "Reading your source…"); $("#nextHint").textContent = "This usually takes 20 to 60 seconds.";
+  try {
+    w.source = await api("/api/sources/read", { method: "POST", body: fd });
+    drawContextStep();
+  } catch (e) { toast(e.message, true); busy(b, false); $("#nextHint").textContent = ""; }
+}
+
+function selectField(key, label, hint, value) {
+  return `<div class="field"><label for="c_${key}">${label} <span class="hint">${hint || ""}</span></label>
+    <input type="text" id="c_${key}" list="l_${key}" value="${esc(value || "")}" placeholder="Choose or type…">
+    <datalist id="l_${key}">${OPTS[key].map((o) => `<option value="${esc(o)}">`).join("")}</datalist></div>`;
+}
+
+function drawContextStep() {
+  const w = state.wizard, s = w.source, a = s.analysis || {}, sc = a.suggested_context || {};
+  app.innerHTML = `<h1>Create a new case</h1>${steps(2)}
+    <div class="card">
+      <h2>Step 2. Check the teaching context</h2>
+      <div class="ai-suggest"><b>We read your source (${s.chars.toLocaleString()} characters).</b> ${esc(a.summary || "")}
+        ${a.case_worthiness != null ? `<div class="small" style="margin-top:6px">Case potential: <b>${a.case_worthiness}/100</b>. ${esc(a.case_worthiness_reason || "")}</div>` : ""}</div>
+      <p class="muted">We've filled these in from the source. Change anything that doesn't fit your course.</p>
+      <div class="field"><label for="c_title">Working title <span class="hint">(the AI will suggest a better one)</span></label><input type="text" id="c_title" value="${esc(s.title || a.headline || "")}"></div>
+      <div class="row">${selectField("industry", "Industry", "", sc.industry)}${selectField("function", "Business function", "", sc.function)}</div>
+      <div class="row">${selectField("role", "Protagonist's role", "(who makes the decision)", sc.role)}${selectField("maturity", "Organisation maturity", "", sc.maturity)}</div>
+      <div class="row">${selectField("geography", "Geography", "", sc.geography)}
+        <div class="field"><label for="c_audience">Students</label><select id="c_audience"><option>MBA / PGDM</option><option>Undergraduate</option><option>Executive education</option><option>PhD / Doctoral</option></select></div></div>
+      <div class="row">
+        <div class="field"><label for="c_length">Case length</label><select id="c_length"><option value="short">Short (about 1,500 words, 45-min class)</option><option value="standard" selected>Standard (about 3,000 words)</option><option value="long">Long (about 5,000 words)</option></select></div>
+        <div class="field"><label for="c_disguise">Company names</label><select id="c_disguise"><option value="no">Use real names from the source</option><option value="yes">Disguise the company (change names)</option></select></div></div>
+      <div class="row">
+        <div class="field"><label for="c_course">Course <span class="hint">(optional)</span></label><input type="text" id="c_course" placeholder="e.g. Marketing Management, Term 2"></div>
+        <div class="field"><label for="c_language">Language</label><input type="text" id="c_language" value="English" list="l_lang"><datalist id="l_lang"><option value="English"><option value="Hindi"><option value="Spanish"><option value="French"><option value="German"><option value="Arabic"></datalist></div></div>
+      <div class="field"><label for="c_focus">Anything else the case should emphasise? <span class="hint">(optional)</span></label>
+        <textarea id="c_focus" rows="3" placeholder="e.g. Make students calculate customer lifetime value. Focus on ethical trade-offs."></textarea></div>
+      <details><summary>See the text we read from your source</summary><div class="preview">${esc(s.text.slice(0, 6000))}${s.text.length > 6000 ? "\n…" : ""}</div></details>
+      <div class="actions"><button class="btn ghost" id="back">← Back</button><button class="btn big" id="go">✨ Write my case</button></div>
+    </div>`;
+  $("#back").onclick = drawSourceStep;
+  $("#go").onclick = async () => {
+    const g = (k) => $("#c_" + k).value.trim();
+    const ctx = { industry: g("industry"), function: g("function"), role: g("role"), maturity: g("maturity"), geography: g("geography"),
+      audience: g("audience"), length: g("length"), disguise: g("disguise") === "yes" ? "Yes, disguise company and people names" : "", course: g("course"), language: g("language"), focus: g("focus") };
+    const b = $("#go"); busy(b, true, "Starting…");
+    try {
+      const r = await api("/api/cases", { method: "POST", json: { source_kind: s.kind, source_ref: s.ref || "", source_text: s.text, title: g("title"), context: ctx, analysis: s.analysis || null } });
+      location.hash = "#/case/" + r.id;
+    } catch (e) { toast(e.message, true); busy(b, false); }
+  };
+}
+
+/* ------------------------------------------------------------------ case view */
+const STAGES = ["Reading and analysing your source", "Designing the decision dilemma", "Writing the case narrative", "Building stakeholder views and exhibits", "Writing the teaching note", "Running quality checks"];
+
+async function viewCase(id) {
+  const c = await api("/api/cases/" + id);
+  if (c.status === "queued" || c.status === "running") return drawProgress(c);
+  if (c.status === "failed") return drawFailed(c);
+  drawCase(c);
+}
+
+function drawProgress(c) {
+  const idx = STAGES.indexOf(c.stage);
+  app.innerHTML = `<h1>Writing your case</h1>${steps(3)}
+    <div class="card"><h2>${esc(c.title)}</h2>
+      <p class="muted">This takes about 3 to 8 minutes. You can close this page; we'll put a message in your Inbox${state.status.email ? " and email you" : ""} when it's ready.</p>
+      <div class="progress"><div style="width:${c.progress}%"></div></div>
+      <p style="margin-top:10px"><span class="spinner dark"></span> <b>${esc(c.stage || "Starting")}</b> · ${c.progress}%</p>
+      <ul class="stage-list">${STAGES.map((s, i) => `<li class="${idx > i || c.progress === 100 ? "done" : idx === i ? "now" : ""}">${idx > i ? "✓" : idx === i ? "➜" : "○"} ${s}</li>`).join("")}</ul>
+    </div>`;
+  state.poll = setInterval(async () => {
+    if (location.hash !== "#/case/" + c.id) return clearInterval(state.poll);
+    const n = await api("/api/cases/" + c.id).catch(() => null);
+    if (!n) return;
+    if (n.status === "ready" || n.status === "failed") { clearInterval(state.poll); viewCase(c.id); if (n.status === "ready") toast("Your case is ready!"); }
+    else if (n.stage !== c.stage || n.progress !== c.progress) { clearInterval(state.poll); drawProgress(n); }
+  }, 3000);
+}
+
+function drawFailed(c) {
+  app.innerHTML = `<div class="card"><h1>We couldn't finish this case</h1><p><b>${esc(c.error || "Unknown problem.")}</b></p>
+    <p class="muted">Your source is saved. You can try again, or start a new case with a different source.</p>
+    <div class="actions"><button class="btn" id="retry">Try again</button><a class="btn ghost" href="#/new">Use a different source</a><button class="btn ghost" id="del">Delete</button></div></div>`;
+  $("#retry").onclick = async () => { await api(`/api/cases/${c.id}/retry`, { method: "POST" }); viewCase(c.id); };
+  $("#del").onclick = () => deleteCase(c);
+}
+
+const TABS = [["case", "Case"], ["exhibits", "Exhibits"], ["stakeholders", "Stakeholders"], ["tn", "Teaching note"], ["quality", "Quality check"], ["source", "Source"]];
+
+function drawCase(c, tab = "case") {
+  const p = c.package;
+  state.case = c; state.pkg = p; state.editing = false;
+  app.innerHTML = `
+    <div class="case-head no-print">
+      <div><a href="#/cases" class="small">← My cases</a><h1 style="margin-top:6px">${esc(c.title)}</h1>
+        <div class="chips">${Object.entries(c.context).filter(([k, v]) => v && ["industry", "function", "role", "maturity", "geography", "audience"].includes(k)).map(([, v]) => `<span class="chip">${esc(v)}</span>`).join("")}
+        ${p.demo ? `<span class="chip" style="background:var(--warn-soft)">Sample (demo mode)</span>` : ""}</div></div>
+      <div class="toolbar">
+        <button class="btn ghost small" id="edit">✏️ Edit</button>
+        <button class="btn ghost small" id="share">🔗 Share with students</button>
+        <button class="btn ghost small" id="dl">⬇️ Download</button>
+        <button class="btn ghost small" id="more">⋯</button>
+      </div>
+    </div>
+    <div id="editbar" class="card no-print" hidden style="background:#fffbea;border-color:#f3d675;padding:14px 18px">
+      <b>Editing.</b> Click any highlighted text to change it. <div class="actions" style="margin-top:8px"><button class="btn ok small" id="save">Save changes</button><button class="btn ghost small" id="cancel">Cancel</button></div></div>
+    <div class="tabs">${TABS.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? "on" : ""}">${l}</button>`).join("")}</div>
+    <div id="pane"></div>`;
+  $$(".tabs button").forEach((b) => (b.onclick = () => { if (state.editing && !confirm("Leave without saving your edits?")) return; drawCase(state.case, b.dataset.t); }));
+  $("#edit").onclick = () => setEditing(true);
+  $("#cancel").onclick = () => drawCase(state.case, tab);
+  $("#save").onclick = saveEdits;
+  $("#share").onclick = shareDialog;
+  $("#dl").onclick = downloadDialog;
+  $("#more").onclick = moreDialog;
+  drawPane(tab);
+}
+
+function setEditing(on) {
+  state.editing = on;
+  $("#editbar").hidden = !on; $("#pane").classList.toggle("editing", on);
+  $$("#pane [data-path]").forEach((el) => (el.contentEditable = on ? "plaintext-only" : "false"));
+  if (on && !$("#pane [data-path]")) toast("This tab can't be edited directly. Use the Case, Exhibits, Stakeholders or Teaching note tabs.");
+}
+
+function ed(path, text, tag = "div", cls = "") {
+  return `<${tag} class="ed ${cls}" data-path="${path}">${esc(text)}</${tag}>`;
+}
+function edLines(path, arr, ordered = false) {
+  const t = ordered ? "ol" : "ul";
+  return `<${t}>${(arr || []).map((x, i) => `<li>${ed(`${path}.${i}`, x, "span")}</li>`).join("")}</${t}>`;
+}
+function aiBox(part, placeholder) {
+  return `<div class="ai-box no-print"><input type="text" id="aiInstr" placeholder="${esc(placeholder)}"><button class="btn small" id="aiGo" data-part="${part}">✨ Improve with AI</button></div>`;
+}
+
+function drawPane(tab) {
+  const p = state.pkg, bp = p.blueprint || {}, n = p.narrative || {}, ex = p.exhibits || {}, tn = p.teaching_note || {};
+  const pane = $("#pane");
+  if (tab === "case") {
+    pane.innerHTML = aiBox("narrative", "e.g. Make the opening more dramatic, or add more detail about competitors") + `<div class="doc">
+      ${ed("blueprint.title", bp.title, "h1")}${bp.subtitle ? ed("blueprint.subtitle", bp.subtitle, "p", "subtitle") : ""}
+      <div class="disclaimer">Prepared by ${esc(state.me.name)}${state.me.institution ? ", " + esc(state.me.institution) : ""}. This case was developed solely as the basis for class discussion. It is not intended to serve as an endorsement, source of primary data, or illustration of effective or ineffective management.</div>
+      ${ed("narrative.opening", n.opening)}
+      ${(n.sections || []).map((s, i) => `${ed(`narrative.sections.${i}.heading`, s.heading, "h2")}${ed(`narrative.sections.${i}.body`, s.body)}`).join("")}
+      <h2>The Decision</h2>${ed("narrative.closing", n.closing)}
+      <details class="no-print" style="margin-top:28px;font-family:var(--sans)"><summary>Case design (blueprint): dilemma, options and objectives</summary>
+        <p><b>Protagonist:</b> ${esc(bp.protagonist?.name)}, ${esc(bp.protagonist?.title)}. <span class="muted">${esc(bp.protagonist?.background)}</span></p>
+        <p><b>Decision question:</b> ${ed("blueprint.decision_question", bp.decision_question, "span")}</p>
+        <p><b>Central dilemma:</b> ${ed("blueprint.central_dilemma", bp.central_dilemma, "span")}</p>
+        <p><b>Options:</b></p><ul>${(bp.options || []).map((o) => `<li><b>${esc(o.name)}</b>: ${esc(o.description)}</li>`).join("")}</ul>
+        <p><b>Learning objectives:</b></p>${edLines("blueprint.learning_objectives", bp.learning_objectives)}
+        <p><b>Frameworks:</b> ${esc((bp.frameworks || []).join(", "))}</p><p><b>Fits courses:</b> ${esc((bp.courses || []).join(", "))}</p>
+      </details></div>`;
+  } else if (tab === "exhibits") {
+    pane.innerHTML = aiBox("exhibits", "e.g. Add a 5-year income statement, or convert figures to US dollars") + `<div class="doc">${(ex.exhibits || []).map((e, i) => `
+      <h2>Exhibit ${i + 1}: ${ed(`exhibits.exhibits.${i}.title`, e.title, "span")}</h2>
+      <table class="ex"><thead><tr>${(e.columns || []).map((h, j) => `<th>${ed(`exhibits.exhibits.${i}.columns.${j}`, h, "span")}</th>`).join("")}</tr></thead>
+      <tbody>${(e.rows || []).map((r, ri) => `<tr>${(e.columns || []).map((_, j) => `<td>${ed(`exhibits.exhibits.${i}.rows.${ri}.${j}`, r[j] ?? "", "span")}</td>`).join("")}</tr>`).join("")}</tbody></table>
+      ${e.note ? `<div class="ex-note">Note: ${ed(`exhibits.exhibits.${i}.note`, e.note, "span")}</div>` : ""}
+      <div class="ex-note">Source: ${ed(`exhibits.exhibits.${i}.source`, e.source, "span")}</div>`).join("") || "<p>No exhibits.</p>"}</div>`;
+  } else if (tab === "stakeholders") {
+    pane.innerHTML = aiBox("exhibits", "e.g. Add the perspective of a regulator, or of employees") + `<div class="doc"><h1>Stakeholder perspectives</h1>${(ex.stakeholders || []).map((s, i) => `
+      <div class="stake">${ed(`exhibits.stakeholders.${i}.name`, s.name, "h3")}<div class="muted">${ed(`exhibits.stakeholders.${i}.role`, s.role, "span")} · Influence: ${ed(`exhibits.stakeholders.${i}.influence`, s.influence, "span")}</div>
+      <p><b>Interests:</b> ${ed(`exhibits.stakeholders.${i}.interests`, s.interests, "span")}</p>
+      <p><b>Likely position:</b> ${ed(`exhibits.stakeholders.${i}.position`, s.position, "span")}</p>
+      ${ed(`exhibits.stakeholders.${i}.quote`, s.quote, "p", "quote")}</div>`).join("")}</div>`;
+  } else if (tab === "tn") {
+    const total = (tn.session_plan || []).reduce((a, s) => a + (s.minutes || 0), 0);
+    pane.innerHTML = aiBox("teaching_note", "e.g. Make it a 60-minute session, or add a role-play exercise") + `<div class="doc">
+      <div class="tn-banner">Teaching note: for instructors only. Students don't see this unless you choose to share it.</div>
+      <h1>Teaching note</h1>
+      <h2>Synopsis</h2>${ed("teaching_note.synopsis", tn.synopsis)}
+      <h2>Audience and positioning</h2>${ed("teaching_note.audience", tn.audience)}
+      <h2>Learning objectives</h2>${edLines("teaching_note.learning_objectives", tn.learning_objectives)}
+      <h2>Assignment questions</h2>${edLines("teaching_note.assignment_questions", tn.assignment_questions, true)}
+      <h2>Suggested pre-reading</h2>${edLines("teaching_note.pre_reading", tn.pre_reading)}
+      <h2>Session plan (${total} minutes)</h2>${(tn.session_plan || []).map((s, i) => `<h3>${ed(`teaching_note.session_plan.${i}.segment`, s.segment, "span")} · ${s.minutes} min</h3>
+        ${edLines(`teaching_note.session_plan.${i}.questions`, s.questions)}${ed(`teaching_note.session_plan.${i}.instructor_notes`, s.instructor_notes, "p", "muted")}`).join("")}
+      <h2>Analysis and model answers</h2>${(tn.analysis || []).map((a, i) => `<h3>${ed(`teaching_note.analysis.${i}.question`, a.question, "span")}</h3>${ed(`teaching_note.analysis.${i}.model_answer`, a.model_answer)}`).join("")}
+      <h2>Quantitative walkthrough</h2>${ed("teaching_note.quantitative_walkthrough", tn.quantitative_walkthrough)}
+      <h2>Board plan</h2>${ed("teaching_note.board_plan", tn.board_plan)}
+      <h2>Epilogue</h2>${ed("teaching_note.epilogue", tn.epilogue)}
+      <h2>Assessment rubric</h2><table class="ex"><thead><tr><th>Criterion</th><th>Excellent</th><th>Adequate</th><th>Weak</th></tr></thead><tbody>
+      ${(tn.rubric || []).map((r, i) => `<tr>${["criterion", "excellent", "adequate", "weak"].map((k) => `<td>${ed(`teaching_note.rubric.${i}.${k}`, r[k], "span")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  } else if (tab === "quality") {
+    const q = p.quality || {};
+    pane.innerHTML = `<div class="card"><div class="row" style="align-items:center"><div style="flex:0 0 auto"><div class="score-ring">${q.overall_score ?? "–"}<span class="muted" style="font-size:1rem">/100</span></div></div>
+      <div><h2 style="margin:0">Quality check</h2><p class="muted" style="margin:0">An automatic editorial review. Please read the case yourself before teaching it.</p></div></div>
+      ${(q.checks || []).map((c) => `<div class="check"><span class="mark ${c.passed ? "y" : "n"}">${c.passed ? "✓" : "!"}</span><div><b>${esc(c.name)}</b><div class="muted small">${esc(c.note)}</div></div></div>`).join("")}
+      <h3 style="margin-top:20px">Faithfulness to the source</h3><p>${esc(q.source_fidelity)}</p>
+      <h3>Illustrative (invented) details to be aware of</h3><ul>${(q.illustrative_elements || []).map((x) => `<li>${esc(x)}</li>`).join("") || "<li>None reported.</li>"}</ul>
+      <h3>Suggestions</h3><ul>${(q.suggestions || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
+  } else if (tab === "source") {
+    const a = p.analysis || {};
+    pane.innerHTML = `<div class="card"><h2>Source</h2><p class="muted">Type: ${esc(state.case.source_kind)} · ${/^https?:/.test(state.case.source_ref || "") ? `<a href="${esc(state.case.source_ref)}" target="_blank" rel="noopener">${esc(state.case.source_ref)}</a>` : esc(state.case.source_ref)}</p>
+      <h3>Key facts we found</h3><ul>${(a.key_facts || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+      <h3>Figures</h3><ul>${(a.figures || []).map((f) => `<li><b>${esc(f.label)}:</b> ${esc(f.value)} <span class="muted small">"${esc(f.source_quote)}"</span></li>`).join("")}</ul>
+      <details><summary>Full source text</summary><div class="preview" style="max-height:500px">${esc(state.case.source_text)}</div></details></div>`;
+  }
+  const go = $("#aiGo");
+  if (go) {
+    const run = async () => {
+      const instr = $("#aiInstr").value.trim();
+      if (!instr) return toast("Type what you'd like to change first.", true);
+      busy(go, true, "Revising… (1-3 min)");
+      try {
+        const r = await api(`/api/cases/${state.case.id}/refine`, { method: "POST", json: { part: go.dataset.part, instruction: instr } });
+        state.pkg[r.part] = r.value;
+        toast(r.demo ? "Demo mode: no changes were made. Add an API key for AI revisions." : "Done! Your case was revised. (Earlier version saved in History.)");
+        const c = await api("/api/cases/" + state.case.id); drawCase(c, tab);
+      } catch (e) { toast(e.message, true); busy(go, false); }
+    };
+    go.onclick = run; $("#aiInstr").onkeydown = (e) => e.key === "Enter" && run();
+  }
+}
+
+function setPath(obj, path, value) {
+  const keys = path.split("."); let o = obj;
+  for (let i = 0; i < keys.length - 1; i++) { const k = /^\d+$/.test(keys[i]) ? +keys[i] : keys[i]; if (o[k] == null) o[k] = /^\d+$/.test(keys[i + 1]) ? [] : {}; o = o[k]; }
+  const last = keys[keys.length - 1]; o[/^\d+$/.test(last) ? +last : last] = value;
+}
+
+async function saveEdits() {
+  const pkg = structuredClone(state.pkg);
+  $$("#pane [data-path]").forEach((el) => setPath(pkg, el.dataset.path, el.innerText.replace(/\n{3,}/g, "\n\n").trim()));
+  const b = $("#save"); busy(b, true, "Saving…");
+  try {
+    await api("/api/cases/" + state.case.id, { method: "PUT", json: { package: pkg } });
+    toast("Saved."); const c = await api("/api/cases/" + state.case.id);
+    drawCase(c, $(".tabs button.on").dataset.t);
+  } catch (e) { toast(e.message, true); busy(b, false); }
+}
+
+const localUrl = (u) => (u ? u.replace(/^https?:\/\/[^/]+/, location.origin) : u);
+function shareDialog() {
+  const c = state.case; c.share_url = localUrl(c.share_url);
+  const card = modal(`<h2>Share with students</h2>
+    <p class="muted">Students open the link in any browser. No account needed. They see the case and exhibits, never your edits or the source.</p>
+    <label style="display:flex;gap:10px;align-items:center;font-weight:500"><input type="checkbox" id="shOn" ${c.share_url ? "checked" : ""}> Turn on the student link</label>
+    <label style="display:flex;gap:10px;align-items:center;font-weight:500;margin-top:10px"><input type="checkbox" id="shTn" ${c.share_teaching_note ? "checked" : ""}> Also include the teaching note <span class="hint">(only for co-instructors)</span></label>
+    <div id="shLink" style="margin-top:16px"></div>
+    <div class="actions"><button class="btn" id="shSave">Update</button><button class="btn ghost" onclick="closeModal()">Close</button></div>`);
+  const show = (url) => ($("#shLink").innerHTML = url ? `<div class="row"><input type="text" readonly value="${esc(url)}" id="shUrl"><button class="btn small" id="copy" style="flex:0 0 auto">Copy link</button></div>` : `<p class="muted">The link is off.</p>`) && url && ($("#copy").onclick = () => { navigator.clipboard.writeText(url); toast("Link copied. Paste it into your LMS or email."); });
+  show(c.share_url);
+  $("#shSave").onclick = async () => {
+    const r = await api(`/api/cases/${c.id}/share`, { method: "POST", json: { enabled: $("#shOn").checked, include_teaching_note: $("#shTn").checked } });
+    c.share_url = localUrl(r.share_url); c.share_teaching_note = $("#shTn").checked; show(c.share_url); toast(r.share_url ? "Student link is on." : "Student link turned off.");
+  };
+}
+
+function downloadDialog() {
+  const id = state.case.id;
+  modal(`<h2>Download</h2><p class="muted">Word files open in Microsoft Word, Google Docs and LibreOffice, so you can format them your way.</p>
+    <div class="actions" style="flex-direction:column;align-items:stretch">
+      <a class="btn" href="/api/cases/${id}/export?part=case">📄 Student case + exhibits (Word)</a>
+      <a class="btn ghost" href="/api/cases/${id}/export?part=tn">🔒 Teaching note only (Word)</a>
+      <a class="btn ghost" href="/api/cases/${id}/export?part=all">📦 Full package (Word)</a>
+      <button class="btn ghost" id="pdf">🖨️ Print or save as PDF (current tab)</button>
+    </div><div class="actions"><button class="btn ghost" onclick="closeModal()">Close</button></div>`);
+  $("#pdf").onclick = () => { closeModal(); setTimeout(() => window.print(), 200); };
+}
+
+async function moreDialog() {
+  const c = state.case;
+  const vs = await api(`/api/cases/${c.id}/versions`);
+  modal(`<h2>History and more</h2><p class="muted">Every save and AI revision is kept. Restore any earlier version.</p>
+    <div style="max-height:300px;overflow:auto">${vs.map((v, i) => `<div class="case-item"><div><b>${esc(v.note)}</b><div class="small muted">${when(v.created_at)}</div></div>${i ? `<button class="btn ghost small" data-v="${v.id}">Restore</button>` : `<span class="pill ready">Current</span>`}</div>`).join("")}</div>
+    <div class="actions"><button class="btn danger small" id="delCase">Delete this case</button><button class="btn ghost" onclick="closeModal()">Close</button></div>`);
+  $$("[data-v]").forEach((b) => (b.onclick = async () => { await api(`/api/cases/${c.id}/versions/${b.dataset.v}/restore`, { method: "POST" }); closeModal(); toast("Version restored."); viewCase(c.id); }));
+  $("#delCase").onclick = () => deleteCase(c);
+}
+
+async function deleteCase(c) {
+  if (!confirm(`Delete "${c.title}"? This can't be undone.`)) return;
+  await api("/api/cases/" + c.id, { method: "DELETE" }); closeModal(); toast("Case deleted."); location.hash = "#/cases";
+}
+
+/* ------------------------------------------------------------------ shared (student) view */
+async function viewShared(token) {
+  $("#topbar").hidden = true; $("#demoBanner").hidden = true;
+  const s = await api("/api/shared/" + token);
+  const n = s.narrative || {}, ex = s.exhibits || {}, tn = s.teaching_note;
+  document.title = s.title + " · Casewright";
+  app.innerHTML = `<div class="doc">
+    <h1>${esc(s.blueprint?.title || s.title)}</h1>${s.blueprint?.subtitle ? `<p class="subtitle">${esc(s.blueprint.subtitle)}</p>` : ""}
+    <div class="disclaimer">Prepared by ${esc(s.author)}${s.institution ? ", " + esc(s.institution) : ""}. This case was developed solely as the basis for class discussion.</div>
+    ${para(n.opening)}${(n.sections || []).map((x) => `<h2>${esc(x.heading)}</h2>${para(x.body)}`).join("")}<h2>The Decision</h2>${para(n.closing)}
+    ${(ex.exhibits || []).map((e, i) => `<h2>Exhibit ${i + 1}: ${esc(e.title)}</h2><table class="ex"><thead><tr>${e.columns.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${e.rows.map((r) => `<tr>${e.columns.map((_, j) => `<td>${esc(r[j] ?? "")}</td>`).join("")}</tr>`).join("")}</tbody></table>${e.note ? `<div class="ex-note">Note: ${esc(e.note)}</div>` : ""}<div class="ex-note">Source: ${esc(e.source)}</div>`).join("")}
+    ${(ex.stakeholders || []).length ? `<h2>Exhibit ${(ex.exhibits || []).length + 1}: Stakeholder perspectives</h2>${ex.stakeholders.map((x) => `<div class="stake"><h3>${esc(x.name)}</h3><div class="muted">${esc(x.role)}</div><p>${esc(x.interests)}</p><p class="quote">${esc(x.quote)}</p></div>`).join("")}` : ""}
+    ${tn ? `<h1 style="margin-top:2em">Teaching note</h1><h2>Synopsis</h2>${para(tn.synopsis)}<h2>Assignment questions</h2><ol>${tn.assignment_questions.map((q) => `<li>${esc(q)}</li>`).join("")}</ol>${tn.analysis.map((a) => `<h3>${esc(a.question)}</h3>${para(a.model_answer)}`).join("")}` : ""}
+  </div><p class="no-print muted small" style="text-align:center;margin-top:16px"><a href="javascript:print()">Print or save as PDF</a> · Made with Casewright</p>`;
+}
+const para = (t) => (t || "").split(/\n\n+/).map((x) => `<p>${esc(x)}</p>`).join("");
+
+/* ------------------------------------------------------------------ Method 2: monitor */
+async function viewMonitor() {
+  const [wls, events] = await Promise.all([api("/api/watchlists"), api("/api/events?status=new")]);
+  const next = state.status.next_scan ? when(state.status.next_scan) : null;
+  app.innerHTML = `<div class="case-head"><div><h1>Case ideas</h1><p class="muted" style="margin:0">Casewright scans the news every ${state.status.scan_hours} hours for events that would make strong cases${next ? ` (next scan: ${next})` : ""}.</p></div>
+      <button class="btn" id="newW">+ New watchlist</button></div>
+    <div class="card"><h2>Your watchlists</h2>
+      ${wls.length ? wls.map((w) => `<div class="case-item"><div><b>${esc(w.name)}</b> ${w.active ? "" : `<span class="pill">Paused</span>`}
+        <div class="chips" style="margin-top:4px">${[...w.industries, ...w.keywords].map((x) => `<span class="chip">${esc(x)}</span>`).join("")}</div>
+        <div class="small muted">Min. score ${w.min_score} · last checked ${w.last_scan ? when(w.last_scan) : "never"} · ${w.new_events} new</div></div>
+        <div class="toolbar"><button class="btn small" data-scan="${w.id}">Check now</button><button class="btn ghost small" data-edit="${w.id}">Edit</button></div></div>`).join("")
+        : `<div class="empty"><p>No watchlists yet. Create one to start receiving case ideas.</p></div>`}
+    </div>
+    <div class="card"><div class="case-head"><h2 style="margin:0">New case ideas (${events.length})</h2><a href="#" id="showDismissed" class="small">Show dismissed</a></div><div id="events"></div></div>`;
+  drawEvents(events);
+  $("#newW").onclick = () => watchDialog();
+  $$("[data-edit]").forEach((b) => (b.onclick = () => watchDialog(wls.find((w) => w.id === b.dataset.edit))));
+  $$("[data-scan]").forEach((b) => (b.onclick = async () => {
+    busy(b, true, "Checking news…");
+    try { const r = await api(`/api/watchlists/${b.dataset.scan}/scan`, { method: "POST" }); toast(r.flagged ? `Found ${r.flagged} new idea(s)!` : "No new ideas right now. We'll keep checking."); viewMonitor(); }
+    catch (e) { toast(e.message, true); busy(b, false); }
+  }));
+  $("#showDismissed").onclick = async (e) => { e.preventDefault(); drawEvents(await api("/api/events?status=dismissed"), true); };
+}
+
+function drawEvents(events, dismissed = false) {
+  $("#events").innerHTML = events.length ? events.map((e) => `<div class="event">
+      <div class="score ${e.score >= 75 ? "hi" : ""}" title="Case-worthiness score">${e.score}</div>
+      <div><h3><a href="${esc(e.url)}" target="_blank" rel="noopener">${esc(e.title)}</a></h3>
+        <div class="small muted">${esc(e.source || "")} ${e.published ? "· " + esc(e.published) : ""} · ${esc(e.watchlist || "")}</div>
+        <p style="margin:6px 0 0"><b>Possible dilemma:</b> ${esc(e.dilemma)}</p><p class="small muted" style="margin:0">${esc(e.rationale)}</p></div>
+      <div class="acts"><button class="btn small" data-draft="${e.id}">✨ Draft as case</button>${dismissed ? "" : `<button class="btn ghost small" data-dis="${e.id}">Not interested</button>`}</div></div>`).join("")
+    : `<div class="empty">${dismissed ? "Nothing dismissed." : "No new ideas yet. Press <b>Check now</b> on a watchlist, or wait for the next automatic scan."}</div>`;
+  $$("[data-dis]").forEach((b) => (b.onclick = async () => { await api(`/api/events/${b.dataset.dis}/dismiss`, { method: "POST" }); b.closest(".event").remove(); }));
+  $$("[data-draft]").forEach((b) => (b.onclick = async () => {
+    busy(b, true, "Starting…");
+    try { const r = await api(`/api/events/${b.dataset.draft}/draft`, { method: "POST", json: { context: {} } }); location.hash = "#/case/" + r.id; }
+    catch (e) { toast(e.message, true); busy(b, false); }
+  }));
+}
+
+function watchDialog(w) {
+  const v = w || { name: "", industries: [], keywords: [], regions: [], feeds: [], min_score: 60, active: true };
+  modal(`<h2>${w ? "Edit" : "New"} watchlist</h2>
+    <div class="field"><label for="wn">Name</label><input type="text" id="wn" value="${esc(v.name)}" placeholder="e.g. Indian retail and consumer brands"></div>
+    <div class="field"><label for="wi">Industries <span class="hint">(separate with commas)</span></label><input type="text" id="wi" value="${esc(v.industries.join(", "))}" placeholder="Retail, FMCG, Fintech"></div>
+    <div class="field"><label for="wk">Keywords or company names <span class="hint">(separate with commas)</span></label><input type="text" id="wk" value="${esc(v.keywords.join(", "))}" placeholder="customer loyalty, acquisition, Tata, layoffs"></div>
+    <div class="field"><label for="wr">Countries or regions <span class="hint">(optional)</span></label><input type="text" id="wr" value="${esc(v.regions.join(", "))}" placeholder="India"></div>
+    <div class="field"><label for="ws">Only alert me for ideas scoring at least: <b id="wsv">${v.min_score}</b></label><input type="range" id="ws" min="30" max="90" step="5" value="${v.min_score}" style="width:100%"></div>
+    <details><summary>Advanced: extra news feeds (RSS)</summary><textarea id="wf" rows="3" placeholder="One RSS feed address per line">${esc(v.feeds.join("\n"))}</textarea></details>
+    <label style="display:flex;gap:10px;align-items:center;font-weight:500;margin-top:12px"><input type="checkbox" id="wa" ${v.active ? "checked" : ""}> Active (scan automatically)</label>
+    <div class="actions"><button class="btn" id="wsave">Save</button><button class="btn ghost" onclick="closeModal()">Cancel</button>${w ? `<button class="btn danger small" id="wdel" style="margin-left:auto">Delete</button>` : ""}</div>`);
+  $("#ws").oninput = () => ($("#wsv").textContent = $("#ws").value);
+  const list = (id) => $(id).value.split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
+  $("#wsave").onclick = async () => {
+    const body = { name: $("#wn").value.trim() || "My watchlist", industries: list("#wi"), keywords: list("#wk"), regions: list("#wr"), feeds: list("#wf"), min_score: +$("#ws").value, active: $("#wa").checked };
+    try {
+      if (w) await api("/api/watchlists/" + w.id, { method: "PUT", json: body });
+      else await api("/api/watchlists", { method: "POST", json: body });
+      closeModal(); toast(w ? "Watchlist updated." : "Watchlist created. Press 'Check now' to see ideas immediately."); viewMonitor();
+    } catch (e) { toast(e.message, true); }
+  };
+  if (w) $("#wdel").onclick = async () => { if (!confirm("Delete this watchlist?")) return; await api("/api/watchlists/" + w.id, { method: "DELETE" }); closeModal(); viewMonitor(); };
+}
+
+/* ------------------------------------------------------------------ inbox & settings */
+async function viewInbox() {
+  const ns = await api("/api/notifications");
+  app.innerHTML = `<div class="case-head"><h1>Inbox</h1>${ns.some((n) => !n.read) ? `<button class="btn ghost small" id="markAll">Mark all as read</button>` : ""}</div>
+    <div class="card">${ns.length ? ns.map((n) => `<div class="case-item" style="align-items:flex-start"><div>
+      <b>${n.read ? "" : "● "}${esc(n.subject)}</b><div class="small muted">${when(n.created_at)}${n.emailed ? " · also emailed" : ""}</div>
+      <p class="small" style="white-space:pre-wrap;margin:6px 0 0">${esc(n.body.slice(0, 600))}</p></div>${n.link ? `<a class="btn ghost small" href="${esc(n.link)}">Open</a>` : ""}</div>`).join("")
+      : `<div class="empty">No messages yet. You'll get a message here when a case is ready or new case ideas are found.</div>`}</div>`;
+  if ($("#markAll")) $("#markAll").onclick = async () => { await api("/api/notifications/read", { method: "POST" }); updateUnread(); viewInbox(); };
+  else if (ns.length) { await api("/api/notifications/read", { method: "POST" }); updateUnread(); }
+}
+
+function viewSettings() {
+  const m = state.me;
+  app.innerHTML = `<h1>Settings</h1><div class="card" style="max-width:640px">
+    <div class="field"><label for="sn">Name</label><input type="text" id="sn" value="${esc(m.name)}"></div>
+    <div class="field"><label for="si">Institution</label><input type="text" id="si" value="${esc(m.institution)}"></div>
+    <div class="field"><label>Email</label><input type="text" value="${esc(m.email)}" disabled></div>
+    <label style="display:flex;gap:10px;align-items:center;font-weight:500"><input type="checkbox" id="se" ${m.email_alerts ? "checked" : ""}> Email me when cases are ready and when new case ideas are found</label>
+    ${state.status.email ? "" : `<p class="small muted" style="margin-top:8px">Note: email isn't set up on this server yet, so messages go to your Inbox only.</p>`}
+    <div class="actions"><button class="btn" id="ssave">Save</button></div></div>`;
+  $("#ssave").onclick = async () => {
+    await api("/api/me", { method: "PATCH", json: { name: $("#sn").value, institution: $("#si").value, email_alerts: $("#se").checked } });
+    state.me = await api("/api/me"); $("#username").textContent = state.me.name; toast("Saved.");
+  };
+}
+
+/* ------------------------------------------------------------------ help */
+function viewHelp(section) {
+  const H = window.HELP || [];
+  const cur = H.find((h) => h.id === section) || H[0];
+  app.innerHTML = `<h1>Help and guide</h1><div class="help"><aside>${H.map((h) => `<a href="#/help/${h.id}" class="${h.id === cur.id ? "on" : ""}">${esc(h.title)}</a>`).join("")}</aside>
+    <article class="card">${cur.html}</article></div>`;
+}
+
+router();

@@ -1,0 +1,12 @@
+services:
+  casewright:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file: .env
+    environment:
+      CASEWRIGHT_DB: /app/data/casewright.db
+      CASEWRIGHT_UPLOADS: /app/data/uploads
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped

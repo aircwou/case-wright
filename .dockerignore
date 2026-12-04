@@ -1,0 +1,13 @@
+.git
+.worktrees/
+local-docs/
+data/
+.env
+.env.*
+.venv/
+**/__pycache__/
+**/*.pyc
+.pytest_cache/
+**/*.db
+**/*.db-*
+**/*.bak

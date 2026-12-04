@@ -2,11 +2,15 @@ services:
   casewright:
     build: .
     ports:
-      - "8000:8000"
+      # Reachable from this machine only. Put an HTTPS reverse proxy in front for other users.
+      - "127.0.0.1:8000:8000"
     env_file: .env
     environment:
       CASEWRIGHT_DB: /app/data/casewright.db
       CASEWRIGHT_UPLOADS: /app/data/uploads
     volumes:
-      - ./data:/app/data
+      - casewright-data:/app/data
     restart: unless-stopped
+
+volumes:
+  casewright-data:

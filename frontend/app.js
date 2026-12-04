@@ -4,7 +4,12 @@
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const app = $("#app");
-const state = { me: null, status: null, wizard: null, poll: null };
+const state = { me: null, status: null, wizard: null, poll: null, nav: 0 };
+
+// At most one refresh is ever waiting. state.nav changes on every navigation, so late replies are ignored.
+function stopPoll() { clearTimeout(state.poll); state.poll = null; }
+function schedulePoll(fn, ms) { stopPoll(); state.poll = setTimeout(fn, ms); }
+const safeUrl = (u) => (/^https?:\/\//i.test(String(u ?? "")) ? String(u) : "");
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const when = (t) => { if (!t) return ""; const d = new Date(t * 1000); return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) + ", " + d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }); };
@@ -14,20 +19,40 @@ function toast(msg, err = false) {
   clearTimeout(t._h); t._h = setTimeout(() => (t.className = ""), err ? 6000 : 3000);
 }
 
+function errorMessage(status, data, retryAfter) {
+  let msg = data && data.detail;
+  if (Array.isArray(msg)) msg = msg.map((d) => { const f = (d.loc || []).slice(-1)[0]; return (typeof f === "string" && f !== "body" ? f.replace(/_/g, " ") + ": " : "") + d.msg; }).join(". ");
+  if (msg) return msg;
+  if (status === 429) {
+    const s = Number(retryAfter);
+    return "Too many requests. " + (s > 0 ? `Please try again in about ${s < 120 ? Math.ceil(s) + " seconds" : s < 7200 ? Math.ceil(s / 60) + " minutes" : Math.ceil(s / 3600) + " hours"}.` : "Please wait a little and try again.");
+  }
+  if (status === 413) return "That is too large to send. Use a smaller file or shorter text.";
+  if (status >= 502 && status <= 504) return "The server isn't ready. It may be starting up: wait a minute and try again.";
+  return "Something went wrong.";
+}
+
 async function api(path, opts = {}) {
   const o = { credentials: "same-origin", ...opts };
   if (o.json !== undefined) { o.body = JSON.stringify(o.json); o.headers = { "Content-Type": "application/json" }; delete o.json; }
-  const r = await fetch(path, o);
-  if (r.status === 401 && !path.startsWith("/api/auth")) { state.me = null; location.hash = "#/login"; throw new Error("Please sign in."); }
+  let r;
+  try { r = await fetch(path, o); }
+  catch { throw new Error("Couldn't reach the server. Check your connection; if the server is starting up, wait a minute and try again."); }
+  if (r.status === 401 && !/^\/api\/auth\/(login|register)$/.test(path)) { state.me = null; location.hash = "#/login"; throw new Error("Please sign in."); }
   const ct = r.headers.get("content-type") || "";
-  const data = ct.includes("json") ? await r.json() : await r.text();
+  const data = ct.includes("json") ? await r.json().catch(() => null) : await r.text();
   if (!r.ok) {
-    let msg = data && data.detail ? data.detail : "Something went wrong.";
-    if (Array.isArray(msg)) msg = msg.map((d) => d.msg).join(". ");
+    const msg = errorMessage(r.status, data, r.headers.get("retry-after"));
+    if (r.status === 403 && /change your password/i.test(msg)) {
+      if (state.me) state.me.must_change_password = true;
+      if (location.hash === "#/settings") router(); else location.hash = "#/settings";
+    }
     throw new Error(msg);
   }
   return data;
 }
+
+async function loadStatus() { state.status = await api("/api/status").catch(() => state.status || {}); }
 
 function busy(btn, on, label) {
   if (!btn) return;
@@ -37,7 +62,18 @@ function busy(btn, on, label) {
 
 function modal(html) { $("#modalCard").innerHTML = html; $("#modal").hidden = false; return $("#modalCard"); }
 function closeModal() { $("#modal").hidden = true; }
-$("#modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeModal(); });
+$("#modal").addEventListener("click", (e) => { if (e.target.id === "modal" || e.target.closest("[data-close]")) closeModal(); });
+window.addEventListener("unhandledrejection", (e) => { e.preventDefault(); toast(e.reason?.message || "Something went wrong.", true); });
+
+// Shown wherever the professor is about to send material to be processed.
+function aiNotice() {
+  const s = state.status || {};
+  if (s.demo_mode) return `<div class="privacy-note no-print">Demo mode: your material is not sent to an AI service, and the results are samples.</div>`;
+  const names = s.providers || [];
+  const gemini = names.some((n) => /gemini|google/i.test(n));
+  return `<div class="privacy-note no-print"><b>Before you send anything:</b> your material is sent to ${names.length ? `these AI services: <b>${names.map(esc).join(", ")}</b>` : "the AI service set up by your administrator"}, which handle it under their own terms. Do not include confidential or personal data.
+    ${gemini ? "Google's terms for the unpaid Gemini API say not to submit sensitive, confidential or personal information, and allow only paid services in apps offered to users in the European Economic Area, Switzerland or the United Kingdom. " : ""}AI can make mistakes: review everything before you teach it. <a href="#/privacy" target="_blank">Privacy notice</a></div>`;
+}
 
 /* ------------------------------------------------------------------ options */
 const OPTS = {
@@ -50,22 +86,32 @@ const OPTS = {
 
 /* ------------------------------------------------------------------ router */
 const routes = [
-  [/^#\/login$/, viewLogin, true], [/^#\/register$/, viewRegister, true], [/^#\/s\/(.+)$/, viewShared, true],
+  [/^#\/login$/, viewLogin, true], [/^#\/register(?:\/([^/]+))?$/, viewRegister, true], [/^#\/s\/(.+)$/, viewShared, true],
+  [/^#\/privacy$/, viewPrivacy, true],
   [/^#\/?$/, viewHome], [/^#\/new$/, viewNew], [/^#\/cases$/, viewCases], [/^#\/case\/([\w]+)$/, viewCase],
   [/^#\/monitor$/, viewMonitor], [/^#\/inbox$/, viewInbox], [/^#\/settings$/, viewSettings],
   [/^#\/help(?:\/([\w-]+))?$/, viewHelp],
 ];
 
 async function router() {
-  clearInterval(state.poll);
+  stopPoll();
+  const nav = ++state.nav;
   const h = location.hash || "#/";
-  if (!state.status) state.status = await api("/api/status").catch(() => ({}));
+  closeModal();
+  document.title = "Casewright";
+  if (!state.status) await loadStatus();
   for (const [re, fn, isPublic] of routes) {
     const m = h.match(re);
     if (!m) continue;
     if (!isPublic && !state.me) {
-      try { state.me = await api("/api/me"); } catch { return; }
+      try { state.me = await api("/api/me"); }
+      catch (e) { if (location.hash !== "#/login") app.innerHTML = `<div class="card"><h2>Sorry, that didn't work</h2><p>${esc(e.message)}</p></div>`; return; }
     }
+    if (nav !== state.nav) return;
+    const locked = !!state.me?.must_change_password;
+    if (locked && !isPublic && fn !== viewSettings) { location.hash = "#/settings"; return; }
+    $("#topbar").classList.toggle("locked", locked);
+    $("#adminLink").hidden = state.me?.role !== "admin";
     $("#topbar").hidden = !state.me || h.startsWith("#/s/");
     $("#demoBanner").hidden = !state.status.demo_mode || !state.me || h.startsWith("#/s/");
     if (state.me) { $("#username").textContent = state.me.name; updateUnread(); }
@@ -80,10 +126,10 @@ async function router() {
 }
 window.addEventListener("hashchange", router);
 $("#menuBtn").onclick = () => $("#nav").classList.toggle("open");
-$("#logout").onclick = $("#logout2").onclick = async (e) => { e.preventDefault(); await api("/api/auth/logout", { method: "POST" }); state.me = null; location.hash = "#/login"; };
+$("#logout").onclick = $("#logout2").onclick = async (e) => { e.preventDefault(); await api("/api/auth/logout", { method: "POST" }); state.me = null; state.wizard = null; location.hash = "#/login"; };
 
 async function updateUnread() {
-  try { const me = await api("/api/me"); state.me = me; const b = $("#unread"); b.hidden = !me.unread; b.textContent = me.unread; } catch {}
+  try { const me = await api("/api/me"); if (!state.me) return; state.me = me; $("#adminLink").hidden = me.role !== "admin"; const b = $("#unread"); b.hidden = !me.unread; b.textContent = me.unread; } catch {}
 }
 
 /* ------------------------------------------------------------------ auth */
@@ -107,7 +153,7 @@ function viewLogin() {
     <form id="f"><div class="field"><label for="em">Email</label><input id="em" type="email" required autocomplete="email"></div>
     <div class="field"><label for="pw">Password</label><input id="pw" type="password" required autocomplete="current-password"></div>
     <button class="btn big" style="width:100%">Sign in</button></form>
-    <p class="muted" style="margin-top:16px">New here? <a href="#/register">Create a free account</a></p>`);
+    ${state.status.registration === "closed" ? `<p class="muted" style="margin-top:16px">New accounts are not open. Ask your administrator.</p>` : `<p class="muted" style="margin-top:16px">New here? <a href="#/register">Create an account</a></p>`}`);
   $("#f").onsubmit = async (e) => {
     e.preventDefault(); const b = $("#f button"); busy(b, true, "Signing in…");
     try { await api("/api/auth/login", { method: "POST", json: { email: $("#em").value, password: $("#pw").value } }); state.me = null; location.hash = "#/"; }
@@ -115,18 +161,34 @@ function viewLogin() {
   };
 }
 
-function viewRegister() {
+async function viewRegister(code) {
+  const nav = state.nav;
+  await loadStatus();
+  if (nav !== state.nav) return;
+  const mode = state.status.registration || "open";
+  let invite = "";
+  try { invite = decodeURIComponent(code || ""); } catch {}
+  if (mode === "closed") {
+    app.innerHTML = authShell(`<h2>Registration is closed</h2><p>New accounts can't be created at the moment. Ask your administrator.</p>
+      <p><a href="#/login">Sign in</a></p>`);
+    return;
+  }
+  const askInvite = mode === "invite" || mode === "domain" || !!invite;
   app.innerHTML = authShell(`<h2>Create your account</h2>
-    <form id="f"><div class="field"><label for="nm">Your name</label><input id="nm" type="text" required placeholder="Prof. A. Sharma"></div>
-    <div class="field"><label for="in">Institution <span class="hint">(optional)</span></label><input id="in" type="text"></div>
-    <div class="field"><label for="em">Email</label><input id="em" type="email" required></div>
-    <div class="field"><label for="pw">Password <span class="hint">(at least 8 characters)</span></label><input id="pw" type="password" minlength="8" required></div>
+    <form id="f">${askInvite ? `<div class="field"><label for="iv">Invitation code <span class="hint">${mode === "domain" ? "(not needed if your institution's email address is approved)" : "(from your administrator)"}</span></label><input id="iv" type="text" maxlength="200" autocomplete="off" value="${esc(invite)}" ${mode === "invite" ? "required" : ""}></div>` : ""}
+    <div class="field"><label for="nm">Your name</label><input id="nm" type="text" maxlength="120" required placeholder="Prof. A. Sharma" autocomplete="name"></div>
+    <div class="field"><label for="in">Institution <span class="hint">(optional)</span></label><input id="in" type="text" maxlength="200"></div>
+    <div class="field"><label for="em">Email</label><input id="em" type="email" maxlength="200" required autocomplete="email"></div>
+    <div class="field"><label for="pw">Password <span class="hint">(at least 8 characters, not a common one)</span></label><input id="pw" type="password" minlength="8" maxlength="200" required autocomplete="new-password"></div>
     <button class="btn big" style="width:100%">Create account</button></form>
-    <p class="muted" style="margin-top:16px">Already registered? <a href="#/login">Sign in</a></p>`);
+    <p class="muted small" style="margin-top:12px">See the <a href="#/privacy" target="_blank">privacy notice</a> for what is stored and who receives it.</p>
+    <p class="muted">Already registered? <a href="#/login">Sign in</a></p>`);
   $("#f").onsubmit = async (e) => {
     e.preventDefault(); const b = $("#f button"); busy(b, true, "Creating…");
+    const body = { name: $("#nm").value, institution: $("#in").value, email: $("#em").value, password: $("#pw").value };
+    if (askInvite) body.invite_code = $("#iv").value.trim();
     try {
-      await api("/api/auth/register", { method: "POST", json: { name: $("#nm").value, institution: $("#in").value, email: $("#em").value, password: $("#pw").value } });
+      await api("/api/auth/register", { method: "POST", json: body });
       state.me = null; location.hash = "#/"; setTimeout(() => toast("Welcome to Casewright!"), 300);
     } catch (err) { toast(err.message, true); busy(b, false); }
   };
@@ -134,7 +196,9 @@ function viewRegister() {
 
 /* ------------------------------------------------------------------ home */
 async function viewHome() {
+  const nav = state.nav;
   const [cases, events] = await Promise.all([api("/api/cases"), api("/api/events?status=new")]);
+  if (nav !== state.nav) return;
   const first = state.me.name.split(" ").filter((w) => !/^(prof|dr|mr|ms|mrs)\.?$/i.test(w))[0] || state.me.name;
   app.innerHTML = `
     <h1>Hello, ${esc(first)}</h1>
@@ -150,14 +214,20 @@ async function viewHome() {
     <div class="card"><div class="case-head"><h2 style="margin:0">Recent cases</h2><a href="#/cases">View all</a></div>
       ${cases.length ? cases.slice(0, 6).map(caseRow).join("") : `<div class="empty"><p>You haven't created a case yet.</p><a class="btn" href="#/new">Create your first case</a> &nbsp; <a href="#/help/quick-start">Read the 3-minute guide</a></div>`}
     </div>`;
-  if (cases.some((c) => c.status === "running" || c.status === "queued")) state.poll = setInterval(() => location.hash === "#/" && viewHome(), 5000);
+  stopPoll();
+  if (cases.some((c) => c.status === "running" || c.status === "queued")) refreshHome(nav);
+}
+
+function refreshHome(nav) {
+  schedulePoll(() => viewHome().catch(() => { if (nav === state.nav) refreshHome(nav); }), 5000);
 }
 
 const STATUS_LABEL = { ready: "Ready", running: "Writing…", queued: "Waiting", failed: "Needs attention" };
 function caseRow(c) {
   const ctx = c.context || {};
   return `<div class="case-item"><div><a href="#/case/${c.id}">${esc(c.title)}</a>
-    <div class="small muted">${esc([ctx.industry, ctx.function, ctx.geography].filter(Boolean).join(" · "))} · updated ${when(c.updated_at)}</div></div>
+    <div class="small muted">${esc([ctx.industry, ctx.function, ctx.geography].filter(Boolean).join(" · "))} · updated ${when(c.updated_at)}</div>
+    ${c.notice && (c.status === "queued" || c.status === "running") ? `<div class="small muted">${esc(c.notice)}</div>` : ""}</div>
     <span class="pill ${c.status}">${STATUS_LABEL[c.status] || c.status}${c.status === "running" ? " " + c.progress + "%" : ""}</span></div>`;
 }
 
@@ -176,7 +246,10 @@ function steps(n) {
   return `<div class="steps">${names.map((s, i) => `<div class="step ${i + 1 === n ? "on" : i + 1 < n ? "done" : ""}"><b>${i + 1 < n ? "✓" : i + 1}</b>${s}</div>`).join("")}</div>`;
 }
 
-function viewNew() {
+async function viewNew() {
+  const nav = state.nav;
+  await loadStatus();
+  if (nav !== state.nav) return;
   state.wizard = { kind: "url" };
   drawSourceStep();
 }
@@ -192,6 +265,7 @@ function drawSourceStep() {
           .map(([k, i, t, d]) => `<button class="tile ${w.kind === k ? "on" : ""}" data-k="${k}" role="tab"><span class="t-icon">${i}</span><strong>${t}</strong><span class="small">${d}</span></button>`).join("")}
       </div>
       <div id="srcInput"></div>
+      ${aiNotice()}
       <div class="actions"><button class="btn big" id="next">Continue →</button><span class="muted small" id="nextHint"></span></div>
     </div>`;
   $$(".tile").forEach((b) => (b.onclick = () => { w.kind = b.dataset.k; drawSourceStep(); }));
@@ -215,6 +289,7 @@ function drawSourceStep() {
         ${SR ? `<button class="mic" id="mic" aria-label="Start speaking">🎤</button><p id="micHint" class="muted" style="margin-top:10px">Press the microphone and describe the business situation. Press again to stop.</p>` : `<p class="muted">Live dictation works in Chrome and Edge. In this browser, record a voice memo on your phone and use <b>Upload a file</b>, or type below.</p>`}
       </div>
       <div class="field"><label for="txt">What you said <span class="hint">(you can correct it here)</span></label><textarea id="txt" rows="8" placeholder="For example: A major Indian retail company is struggling with declining customer loyalty despite expanding its digital presence…">${esc(w.text || "")}</textarea></div>
+      ${SR ? `<p class="small muted">Live dictation uses your browser's speech service, which may send the audio to the browser maker.</p>` : ""}
       <div class="tip">Tip: mention the company or industry, what happened, the numbers you know, and the decision the manager faces.</div>`;
     if (SR) setupDictation(SR);
   } else {
@@ -282,6 +357,7 @@ function drawContextStep() {
       <div class="field"><label for="c_focus">Anything else the case should emphasise? <span class="hint">(optional)</span></label>
         <textarea id="c_focus" rows="3" placeholder="e.g. Make students calculate customer lifetime value. Focus on ethical trade-offs."></textarea></div>
       <details><summary>See the text we read from your source</summary><div class="preview">${esc(s.text.slice(0, 6000))}${s.text.length > 6000 ? "\n…" : ""}</div></details>
+      ${aiNotice()}
       <div class="actions"><button class="btn ghost" id="back">← Back</button><button class="btn big" id="go">✨ Write my case</button></div>
     </div>`;
   $("#back").onclick = drawSourceStep;
@@ -301,7 +377,11 @@ function drawContextStep() {
 const STAGES = ["Reading and analysing your source", "Designing the decision dilemma", "Writing the case narrative", "Building stakeholder views and exhibits", "Writing the teaching note", "Running quality checks"];
 
 async function viewCase(id) {
+  const nav = state.nav;
+  await loadStatus();
   const c = await api("/api/cases/" + id);
+  if (nav !== state.nav) return;
+  stopPoll();
   if (c.status === "queued" || c.status === "running") return drawProgress(c);
   if (c.status === "failed") return drawFailed(c);
   drawCase(c);
@@ -311,25 +391,38 @@ function drawProgress(c) {
   const idx = STAGES.indexOf(c.stage);
   app.innerHTML = `<h1>Writing your case</h1>${steps(3)}
     <div class="card"><h2>${esc(c.title)}</h2>
-      <p class="muted">This takes about 3 to 8 minutes. You can close this page; we'll put a message in your Inbox${state.status.email ? " and email you" : ""} when it's ready.</p>
-      <div class="progress"><div style="width:${c.progress}%"></div></div>
-      <p style="margin-top:10px"><span class="spinner dark"></span> <b>${esc(c.stage || "Starting")}</b> · ${c.progress}%</p>
+      <p class="muted">This takes about 3 to 8 minutes, longer if an AI service is busy. You can close this page; we'll put a message in your Inbox${state.status.email ? " and email you" : ""} when it's ready.</p>
+      ${c.notice ? `<div class="case-notice" role="status">${esc(c.notice)}</div>` : ""}
+      <div class="progress"><div style="width:${Number(c.progress) || 0}%"></div></div>
+      <p style="margin-top:10px"><span class="spinner dark"></span> <b>${esc(c.stage || "Starting")}</b> · ${Number(c.progress) || 0}%</p>
       <ul class="stage-list">${STAGES.map((s, i) => `<li class="${idx > i || c.progress === 100 ? "done" : idx === i ? "now" : ""}">${idx > i ? "✓" : idx === i ? "➜" : "○"} ${s}</li>`).join("")}</ul>
     </div>`;
-  state.poll = setInterval(async () => {
-    if (location.hash !== "#/case/" + c.id) return clearInterval(state.poll);
+  pollProgress(c, state.nav);
+}
+
+function pollProgress(c, nav) {
+  schedulePoll(async () => {
     const n = await api("/api/cases/" + c.id).catch(() => null);
-    if (!n) return;
-    if (n.status === "ready" || n.status === "failed") { clearInterval(state.poll); viewCase(c.id); if (n.status === "ready") toast("Your case is ready!"); }
-    else if (n.stage !== c.stage || n.progress !== c.progress) { clearInterval(state.poll); drawProgress(n); }
+    if (nav !== state.nav) return;
+    if (!n) return pollProgress(c, nav);
+    if (n.status === "ready" || n.status === "failed") {
+      if (n.status === "ready") { drawCase(n); toast("Your case is ready!"); } else drawFailed(n);
+    } else if (n.stage !== c.stage || n.progress !== c.progress || n.notice !== c.notice) drawProgress(n);
+    else pollProgress(c, nav);
   }, 3000);
 }
 
 function drawFailed(c) {
   app.innerHTML = `<div class="card"><h1>We couldn't finish this case</h1><p><b>${esc(c.error || "Unknown problem.")}</b></p>
+    ${c.notice ? `<div class="case-notice">${esc(c.notice)}</div>` : ""}
     <p class="muted">Your source is saved. You can try again, or start a new case with a different source.</p>
+    ${aiNotice()}
     <div class="actions"><button class="btn" id="retry">Try again</button><a class="btn ghost" href="#/new">Use a different source</a><button class="btn ghost" id="del">Delete</button></div></div>`;
-  $("#retry").onclick = async () => { await api(`/api/cases/${c.id}/retry`, { method: "POST" }); viewCase(c.id); };
+  $("#retry").onclick = async () => {
+    const b = $("#retry"); busy(b, true, "Starting…");
+    try { await api(`/api/cases/${c.id}/retry`, { method: "POST" }); await viewCase(c.id); }
+    catch (e) { toast(e.message, true); busy(b, false); }
+  };
   $("#del").onclick = () => deleteCase(c);
 }
 
@@ -352,6 +445,8 @@ function drawCase(c, tab = "case") {
     </div>
     <div id="editbar" class="card no-print" hidden style="background:#fffbea;border-color:#f3d675;padding:14px 18px">
       <b>Editing.</b> Click any highlighted text to change it. <div class="actions" style="margin-top:8px"><button class="btn ok small" id="save">Save changes</button><button class="btn ghost small" id="cancel">Cancel</button></div></div>
+    ${(p.notices || []).length ? `<div class="case-notice no-print"><b>Please note:</b><ul>${p.notices.map((n) => `<li>${esc(n)}</li>`).join("")}</ul></div>` : ""}
+    <p class="small muted no-print">This is an AI-written draft. Check facts, figures and quotes before you teach or share it.</p>
     <div class="tabs">${TABS.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? "on" : ""}">${l}</button>`).join("")}</div>
     <div id="pane"></div>`;
   $$(".tabs button").forEach((b) => (b.onclick = () => { if (state.editing && !confirm("Leave without saving your edits?")) return; drawCase(state.case, b.dataset.t); }));
@@ -379,7 +474,7 @@ function edLines(path, arr, ordered = false) {
   return `<${t}>${(arr || []).map((x, i) => `<li>${ed(`${path}.${i}`, x, "span")}</li>`).join("")}</${t}>`;
 }
 function aiBox(part, placeholder) {
-  return `<div class="ai-box no-print"><input type="text" id="aiInstr" placeholder="${esc(placeholder)}"><button class="btn small" id="aiGo" data-part="${part}">✨ Improve with AI</button></div>`;
+  return `<div class="ai-box no-print"><input type="text" id="aiInstr" placeholder="${esc(placeholder)}"><button class="btn small" id="aiGo" data-part="${part}">✨ Improve with AI</button></div>${aiNotice()}`;
 }
 
 function drawPane(tab) {
@@ -438,10 +533,11 @@ function drawPane(tab) {
       ${(q.checks || []).map((c) => `<div class="check"><span class="mark ${c.passed ? "y" : "n"}">${c.passed ? "✓" : "!"}</span><div><b>${esc(c.name)}</b><div class="muted small">${esc(c.note)}</div></div></div>`).join("")}
       <h3 style="margin-top:20px">Faithfulness to the source</h3><p>${esc(q.source_fidelity)}</p>
       <h3>Illustrative (invented) details to be aware of</h3><ul>${(q.illustrative_elements || []).map((x) => `<li>${esc(x)}</li>`).join("") || "<li>None reported.</li>"}</ul>
-      <h3>Suggestions</h3><ul>${(q.suggestions || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
+      <h3>Suggestions</h3><ul>${(q.suggestions || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+      ${p.models ? `<p class="small muted">Written with: ${esc([...new Set(Object.values(p.models).map((m) => `${m.provider} (${m.model})`))].join(", "))}</p>` : ""}</div>`;
   } else if (tab === "source") {
     const a = p.analysis || {};
-    pane.innerHTML = `<div class="card"><h2>Source</h2><p class="muted">Type: ${esc(state.case.source_kind)} · ${/^https?:/.test(state.case.source_ref || "") ? `<a href="${esc(state.case.source_ref)}" target="_blank" rel="noopener">${esc(state.case.source_ref)}</a>` : esc(state.case.source_ref)}</p>
+    pane.innerHTML = `<div class="card"><h2>Source</h2><p class="muted">Type: ${esc(state.case.source_kind)} · ${safeUrl(state.case.source_ref) ? `<a href="${esc(state.case.source_ref)}" target="_blank" rel="noopener">${esc(state.case.source_ref)}</a>` : esc(state.case.source_ref)}</p>
       <h3>Key facts we found</h3><ul>${(a.key_facts || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
       <h3>Figures</h3><ul>${(a.figures || []).map((f) => `<li><b>${esc(f.label)}:</b> ${esc(f.value)} <span class="muted small">"${esc(f.source_quote)}"</span></li>`).join("")}</ul>
       <details><summary>Full source text</summary><div class="preview" style="max-height:500px">${esc(state.case.source_text)}</div></details></div>`;
@@ -455,7 +551,7 @@ function drawPane(tab) {
       try {
         const r = await api(`/api/cases/${state.case.id}/refine`, { method: "POST", json: { part: go.dataset.part, instruction: instr } });
         state.pkg[r.part] = r.value;
-        toast(r.demo ? "Demo mode: no changes were made. Add an API key for AI revisions." : "Done! Your case was revised. (Earlier version saved in History.)");
+        toast(r.demo ? "Demo mode: no changes were made." : "Done! Your case was revised. (Earlier version saved in History.)");
         const c = await api("/api/cases/" + state.case.id); drawCase(c, tab);
       } catch (e) { toast(e.message, true); busy(go, false); }
     };
@@ -484,11 +580,11 @@ const localUrl = (u) => (u ? u.replace(/^https?:\/\/[^/]+/, location.origin) : u
 function shareDialog() {
   const c = state.case; c.share_url = localUrl(c.share_url);
   const card = modal(`<h2>Share with students</h2>
-    <p class="muted">Students open the link in any browser. No account needed. They see the case and exhibits, never your edits or the source.</p>
+    <p class="muted">Students open the link in any browser. No account needed. Anyone who has the link can see the case and exhibits, and the teaching note only if you tick it. They never see the source. Review the case first.</p>
     <label style="display:flex;gap:10px;align-items:center;font-weight:500"><input type="checkbox" id="shOn" ${c.share_url ? "checked" : ""}> Turn on the student link</label>
     <label style="display:flex;gap:10px;align-items:center;font-weight:500;margin-top:10px"><input type="checkbox" id="shTn" ${c.share_teaching_note ? "checked" : ""}> Also include the teaching note <span class="hint">(only for co-instructors)</span></label>
     <div id="shLink" style="margin-top:16px"></div>
-    <div class="actions"><button class="btn" id="shSave">Update</button><button class="btn ghost" onclick="closeModal()">Close</button></div>`);
+    <div class="actions"><button class="btn" id="shSave">Update</button><button class="btn ghost" data-close>Close</button></div>`);
   const show = (url) => ($("#shLink").innerHTML = url ? `<div class="row"><input type="text" readonly value="${esc(url)}" id="shUrl"><button class="btn small" id="copy" style="flex:0 0 auto">Copy link</button></div>` : `<p class="muted">The link is off.</p>`) && url && ($("#copy").onclick = () => { navigator.clipboard.writeText(url); toast("Link copied. Paste it into your LMS or email."); });
   show(c.share_url);
   $("#shSave").onclick = async () => {
@@ -505,7 +601,7 @@ function downloadDialog() {
       <a class="btn ghost" href="/api/cases/${id}/export?part=tn">🔒 Teaching note only (Word)</a>
       <a class="btn ghost" href="/api/cases/${id}/export?part=all">📦 Full package (Word)</a>
       <button class="btn ghost" id="pdf">🖨️ Print or save as PDF (current tab)</button>
-    </div><div class="actions"><button class="btn ghost" onclick="closeModal()">Close</button></div>`);
+    </div><div class="actions"><button class="btn ghost" data-close>Close</button></div>`);
   $("#pdf").onclick = () => { closeModal(); setTimeout(() => window.print(), 200); };
 }
 
@@ -514,7 +610,7 @@ async function moreDialog() {
   const vs = await api(`/api/cases/${c.id}/versions`);
   modal(`<h2>History and more</h2><p class="muted">Every save and AI revision is kept. Restore any earlier version.</p>
     <div style="max-height:300px;overflow:auto">${vs.map((v, i) => `<div class="case-item"><div><b>${esc(v.note)}</b><div class="small muted">${when(v.created_at)}</div></div>${i ? `<button class="btn ghost small" data-v="${v.id}">Restore</button>` : `<span class="pill ready">Current</span>`}</div>`).join("")}</div>
-    <div class="actions"><button class="btn danger small" id="delCase">Delete this case</button><button class="btn ghost" onclick="closeModal()">Close</button></div>`);
+    <div class="actions"><button class="btn danger small" id="delCase">Delete this case</button><button class="btn ghost" data-close>Close</button></div>`);
   $$("[data-v]").forEach((b) => (b.onclick = async () => { await api(`/api/cases/${c.id}/versions/${b.dataset.v}/restore`, { method: "POST" }); closeModal(); toast("Version restored."); viewCase(c.id); }));
   $("#delCase").onclick = () => deleteCase(c);
 }
@@ -527,23 +623,48 @@ async function deleteCase(c) {
 /* ------------------------------------------------------------------ shared (student) view */
 async function viewShared(token) {
   $("#topbar").hidden = true; $("#demoBanner").hidden = true;
-  const s = await api("/api/shared/" + token);
+  const nav = state.nav;
+  const s = await api("/api/shared/" + encodeURIComponent(token));
+  if (nav !== state.nav) return;
   const n = s.narrative || {}, ex = s.exhibits || {}, tn = s.teaching_note;
   document.title = s.title + " · Casewright";
   app.innerHTML = `<div class="doc">
     <h1>${esc(s.blueprint?.title || s.title)}</h1>${s.blueprint?.subtitle ? `<p class="subtitle">${esc(s.blueprint.subtitle)}</p>` : ""}
     <div class="disclaimer">Prepared by ${esc(s.author)}${s.institution ? ", " + esc(s.institution) : ""}. This case was developed solely as the basis for class discussion.</div>
     ${para(n.opening)}${(n.sections || []).map((x) => `<h2>${esc(x.heading)}</h2>${para(x.body)}`).join("")}<h2>The Decision</h2>${para(n.closing)}
-    ${(ex.exhibits || []).map((e, i) => `<h2>Exhibit ${i + 1}: ${esc(e.title)}</h2><table class="ex"><thead><tr>${e.columns.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${e.rows.map((r) => `<tr>${e.columns.map((_, j) => `<td>${esc(r[j] ?? "")}</td>`).join("")}</tr>`).join("")}</tbody></table>${e.note ? `<div class="ex-note">Note: ${esc(e.note)}</div>` : ""}<div class="ex-note">Source: ${esc(e.source)}</div>`).join("")}
+    ${(ex.exhibits || []).map((e, i) => `<h2>Exhibit ${i + 1}: ${esc(e.title)}</h2><table class="ex"><thead><tr>${(e.columns || []).map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${(e.rows || []).map((r) => `<tr>${(e.columns || []).map((_, j) => `<td>${esc(r[j] ?? "")}</td>`).join("")}</tr>`).join("")}</tbody></table>${e.note ? `<div class="ex-note">Note: ${esc(e.note)}</div>` : ""}<div class="ex-note">Source: ${esc(e.source)}</div>`).join("")}
     ${(ex.stakeholders || []).length ? `<h2>Exhibit ${(ex.exhibits || []).length + 1}: Stakeholder perspectives</h2>${ex.stakeholders.map((x) => `<div class="stake"><h3>${esc(x.name)}</h3><div class="muted">${esc(x.role)}</div><p>${esc(x.interests)}</p><p class="quote">${esc(x.quote)}</p></div>`).join("")}` : ""}
-    ${tn ? `<h1 style="margin-top:2em">Teaching note</h1><h2>Synopsis</h2>${para(tn.synopsis)}<h2>Assignment questions</h2><ol>${tn.assignment_questions.map((q) => `<li>${esc(q)}</li>`).join("")}</ol>${tn.analysis.map((a) => `<h3>${esc(a.question)}</h3>${para(a.model_answer)}`).join("")}` : ""}
-  </div><p class="no-print muted small" style="text-align:center;margin-top:16px"><a href="javascript:print()">Print or save as PDF</a> · Made with Casewright</p>`;
+    ${tn ? sharedTeachingNote(tn) : ""}
+  </div><p class="no-print muted small" style="text-align:center;margin-top:16px"><button class="linkbtn" id="printShared">Print or save as PDF</button> · Made with Casewright</p>`;
+  $("#printShared").onclick = () => window.print();
 }
-const para = (t) => (t || "").split(/\n\n+/).map((x) => `<p>${esc(x)}</p>`).join("");
+
+// The same parts as the Word export of the teaching note.
+function sharedTeachingNote(tn) {
+  const list = (a, tag = "ul") => ((a || []).length ? `<${tag}>${a.map((x) => `<li>${esc(x)}</li>`).join("")}</${tag}>` : "");
+  const section = (title, body) => (body ? `<h2>${title}</h2>${body}` : "");
+  const text = (t) => (t ? para(t) : "");
+  return `<h1 style="margin-top:2em">Teaching note</h1>
+    ${section("Synopsis", text(tn.synopsis))}
+    ${section("Audience and positioning", text(tn.audience))}
+    ${section("Learning objectives", list(tn.learning_objectives))}
+    ${section("Assignment questions", list(tn.assignment_questions, "ol"))}
+    ${section("Suggested pre-reading", list(tn.pre_reading))}
+    ${section("Session plan", (tn.session_plan || []).map((x) => `<h3>${esc(x.segment)} (${esc(x.minutes)} min)</h3>${list(x.questions)}${text(x.instructor_notes)}`).join(""))}
+    ${section("Analysis and model answers", (tn.analysis || []).map((a) => `<h3>${esc(a.question)}</h3>${text(a.model_answer)}`).join(""))}
+    ${section("Quantitative walkthrough", text(tn.quantitative_walkthrough))}
+    ${section("Board plan", text(tn.board_plan))}
+    ${section("Epilogue", text(tn.epilogue))}
+    ${section("Assessment rubric", (tn.rubric || []).length ? `<table class="ex"><thead><tr><th>Criterion</th><th>Excellent</th><th>Adequate</th><th>Weak</th></tr></thead><tbody>${tn.rubric.map((r) => `<tr>${["criterion", "excellent", "adequate", "weak"].map((k) => `<td>${esc(r[k])}</td>`).join("")}</tr>`).join("")}</tbody></table>` : "")}`;
+}
+const para = (t) => String(t || "").split(/\n\n+/).map((x) => `<p>${esc(x)}</p>`).join("");
 
 /* ------------------------------------------------------------------ Method 2: monitor */
 async function viewMonitor() {
+  const nav = state.nav;
+  await loadStatus();
   const [wls, events] = await Promise.all([api("/api/watchlists"), api("/api/events?status=new")]);
+  if (nav !== state.nav) return;
   const next = state.status.next_scan ? when(state.status.next_scan) : null;
   app.innerHTML = `<div class="case-head"><div><h1>Case ideas</h1><p class="muted" style="margin:0">Casewright scans the news every ${state.status.scan_hours} hours for events that would make strong cases${next ? ` (next scan: ${next})` : ""}.</p></div>
       <button class="btn" id="newW">+ New watchlist</button></div>
@@ -554,7 +675,7 @@ async function viewMonitor() {
         <div class="toolbar"><button class="btn small" data-scan="${w.id}">Check now</button><button class="btn ghost small" data-edit="${w.id}">Edit</button></div></div>`).join("")
         : `<div class="empty"><p>No watchlists yet. Create one to start receiving case ideas.</p></div>`}
     </div>
-    <div class="card"><div class="case-head"><h2 style="margin:0">New case ideas (${events.length})</h2><a href="#" id="showDismissed" class="small">Show dismissed</a></div><div id="events"></div></div>`;
+    <div class="card"><div class="case-head"><h2 style="margin:0">New case ideas (${events.length})</h2><a href="#" id="showDismissed" class="small">Show dismissed</a></div>${aiNotice()}<div id="events"></div></div>`;
   drawEvents(events);
   $("#newW").onclick = () => watchDialog();
   $$("[data-edit]").forEach((b) => (b.onclick = () => watchDialog(wls.find((w) => w.id === b.dataset.edit))));
@@ -569,7 +690,7 @@ async function viewMonitor() {
 function drawEvents(events, dismissed = false) {
   $("#events").innerHTML = events.length ? events.map((e) => `<div class="event">
       <div class="score ${e.score >= 75 ? "hi" : ""}" title="Case-worthiness score">${e.score}</div>
-      <div><h3><a href="${esc(e.url)}" target="_blank" rel="noopener">${esc(e.title)}</a></h3>
+      <div><h3>${safeUrl(e.url) ? `<a href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">${esc(e.title)}</a>` : esc(e.title)}</h3>
         <div class="small muted">${esc(e.source || "")} ${e.published ? "· " + esc(e.published) : ""} · ${esc(e.watchlist || "")}</div>
         <p style="margin:6px 0 0"><b>Possible dilemma:</b> ${esc(e.dilemma)}</p><p class="small muted" style="margin:0">${esc(e.rationale)}</p></div>
       <div class="acts"><button class="btn small" data-draft="${e.id}">✨ Draft as case</button>${dismissed ? "" : `<button class="btn ghost small" data-dis="${e.id}">Not interested</button>`}</div></div>`).join("")
@@ -592,7 +713,7 @@ function watchDialog(w) {
     <div class="field"><label for="ws">Only alert me for ideas scoring at least: <b id="wsv">${v.min_score}</b></label><input type="range" id="ws" min="30" max="90" step="5" value="${v.min_score}" style="width:100%"></div>
     <details><summary>Advanced: extra news feeds (RSS)</summary><textarea id="wf" rows="3" placeholder="One RSS feed address per line">${esc(v.feeds.join("\n"))}</textarea></details>
     <label style="display:flex;gap:10px;align-items:center;font-weight:500;margin-top:12px"><input type="checkbox" id="wa" ${v.active ? "checked" : ""}> Active (scan automatically)</label>
-    <div class="actions"><button class="btn" id="wsave">Save</button><button class="btn ghost" onclick="closeModal()">Cancel</button>${w ? `<button class="btn danger small" id="wdel" style="margin-left:auto">Delete</button>` : ""}</div>`);
+    <div class="actions"><button class="btn" id="wsave">Save</button><button class="btn ghost" data-close>Cancel</button>${w ? `<button class="btn danger small" id="wdel" style="margin-left:auto">Delete</button>` : ""}</div>`);
   $("#ws").oninput = () => ($("#wsv").textContent = $("#ws").value);
   const list = (id) => $(id).value.split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
   $("#wsave").onclick = async () => {
@@ -612,25 +733,52 @@ async function viewInbox() {
   app.innerHTML = `<div class="case-head"><h1>Inbox</h1>${ns.some((n) => !n.read) ? `<button class="btn ghost small" id="markAll">Mark all as read</button>` : ""}</div>
     <div class="card">${ns.length ? ns.map((n) => `<div class="case-item" style="align-items:flex-start"><div>
       <b>${n.read ? "" : "● "}${esc(n.subject)}</b><div class="small muted">${when(n.created_at)}${n.emailed ? " · also emailed" : ""}</div>
-      <p class="small" style="white-space:pre-wrap;margin:6px 0 0">${esc(n.body.slice(0, 600))}</p></div>${n.link ? `<a class="btn ghost small" href="${esc(n.link)}">Open</a>` : ""}</div>`).join("")
+      <p class="small" style="white-space:pre-wrap;margin:6px 0 0">${esc(n.body.slice(0, 600))}</p></div>${String(n.link || "").startsWith("#/") || safeUrl(n.link) ? `<a class="btn ghost small" href="${esc(n.link)}">Open</a>` : ""}</div>`).join("")
       : `<div class="empty">No messages yet. You'll get a message here when a case is ready or new case ideas are found.</div>`}</div>`;
   if ($("#markAll")) $("#markAll").onclick = async () => { await api("/api/notifications/read", { method: "POST" }); updateUnread(); viewInbox(); };
   else if (ns.length) { await api("/api/notifications/read", { method: "POST" }); updateUnread(); }
 }
 
 function viewSettings() {
-  const m = state.me;
-  app.innerHTML = `<h1>Settings</h1><div class="card" style="max-width:640px">
-    <div class="field"><label for="sn">Name</label><input type="text" id="sn" value="${esc(m.name)}"></div>
-    <div class="field"><label for="si">Institution</label><input type="text" id="si" value="${esc(m.institution)}"></div>
+  const m = state.me, forced = !!m.must_change_password;
+  const profile = `<div class="card" style="max-width:640px">
+    <div class="field"><label for="sn">Name</label><input type="text" id="sn" maxlength="120" value="${esc(m.name)}"></div>
+    <div class="field"><label for="si">Institution</label><input type="text" id="si" maxlength="200" value="${esc(m.institution)}"></div>
     <div class="field"><label>Email</label><input type="text" value="${esc(m.email)}" disabled></div>
     <label style="display:flex;gap:10px;align-items:center;font-weight:500"><input type="checkbox" id="se" ${m.email_alerts ? "checked" : ""}> Email me when cases are ready and when new case ideas are found</label>
     ${state.status.email ? "" : `<p class="small muted" style="margin-top:8px">Note: email isn't set up on this server yet, so messages go to your Inbox only.</p>`}
     <div class="actions"><button class="btn" id="ssave">Save</button></div></div>`;
-  $("#ssave").onclick = async () => {
+  app.innerHTML = `<h1>${forced ? "Choose a new password" : "Settings"}</h1>${forced ? "" : profile}
+    <div class="card" style="max-width:640px"><h2>Change password</h2>
+    ${forced ? `<p>You signed in with a temporary password. Choose your own password to continue.</p>` : `<p class="muted">Changing it signs you out on your other devices.</p>`}
+    <form id="pwf"><div class="field"><label for="pc">${forced ? "Temporary password" : "Current password"}</label><input type="password" id="pc" maxlength="200" required autocomplete="current-password"></div>
+    <div class="field"><label for="pn">New password <span class="hint">(at least 8 characters, not a common one)</span></label><input type="password" id="pn" minlength="8" maxlength="200" required autocomplete="new-password"></div>
+    <div class="field"><label for="pr">New password again</label><input type="password" id="pr" minlength="8" maxlength="200" required autocomplete="new-password"></div>
+    <button class="btn" id="psave">Change password</button></form></div>
+    ${!forced && m.role === "admin" ? `<div class="card" style="max-width:640px"><h2>Administration</h2><p class="muted">AI providers, users, invitations and limits. You will be asked to sign in again with a two-factor code.</p><a class="btn ghost" href="/admin">Open the admin panel</a></div>` : ""}`;
+  if (!forced) $("#ssave").onclick = async () => {
     await api("/api/me", { method: "PATCH", json: { name: $("#sn").value, institution: $("#si").value, email_alerts: $("#se").checked } });
     state.me = await api("/api/me"); $("#username").textContent = state.me.name; toast("Saved.");
   };
+  $("#pwf").onsubmit = async (e) => {
+    e.preventDefault();
+    if ($("#pn").value !== $("#pr").value) return toast("The two new passwords don't match.", true);
+    const b = $("#psave"); busy(b, true, "Saving…");
+    try {
+      await api("/api/auth/password", { method: "POST", json: { current_password: $("#pc").value, new_password: $("#pn").value } });
+      state.me = await api("/api/me");
+      toast("Password changed.");
+      if (forced) location.hash = "#/"; else { $("#pwf").reset(); busy(b, false); }
+    } catch (err) { toast(err.message, true); busy(b, false); }
+  };
+}
+
+/* ------------------------------------------------------------------ privacy */
+function viewPrivacy() {
+  const names = state.status.providers || [];
+  app.innerHTML = `<article class="card privacy">${window.PRIVACY || ""}
+    <h3>AI services in use now</h3><p>${state.status.demo_mode ? "None: the site is in demo mode." : names.length ? names.map(esc).join(", ") : "None set up yet."}</p>
+    <p><a href="#/">Back to Casewright</a></p></article>`;
 }
 
 /* ------------------------------------------------------------------ help */

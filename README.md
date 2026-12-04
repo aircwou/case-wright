@@ -13,32 +13,41 @@ Built for faculty with little experience of AI: three steps, big buttons, plain 
 * Sources: web link, PDF, Word (.docx), text, audio upload, live dictation, or pasted text
 * AI suggests the industry, business function, managerial role, organisational maturity and geography; the professor adjusts
 * Options: student level, case length, real or disguised names, course, language, teaching emphasis
-* Six-stage generation with Claude: analysis → blueprint → narrative → stakeholders and exhibits → teaching note → quality review
+* Six-stage AI generation: analysis → blueprint → narrative → stakeholders and exhibits → teaching note → quality review
 * Review and edit in place, or "Improve with AI" with a plain-language instruction; full version history with restore
 * Share a student link (no login; teaching note hidden), download Word files, print or save as PDF
 
 **Method 2: Case-Worthy Event Monitor**
 * Watchlists of industries, keywords/companies, regions and extra RSS feeds
-* Automatic scan every 6 hours; Claude scores every new story 0 to 100 for case-worthiness and names the dilemma
-* Email digest plus in-app Inbox; **Draft as case** researches the event and writes the case
+* Automatic scan every 6 hours; the AI scores every new story 0 to 100 for case-worthiness and names the dilemma
+* Email digest plus in-app Inbox; **Draft as case** reads the article (or gathers related reports) and writes the case
+
+**Administration**
+* Admin panel with two-factor sign-in: AI providers and keys (changeable while running), invitations, users, usage limits, audit log
+* Providers: OpenRouter, Google Gemini, Groq (news screening), other OpenAI-compatible services, or Anthropic
+
+**Your material goes to third parties.** Sources are sent to the AI services the administrator configures. Do not
+upload confidential or personal data. AI output can be wrong: review every case before teaching it.
 
 ## Quick start
 
 ```bash
 pip install -r requirements.txt
-cp .env.example .env    # add ANTHROPIC_API_KEY (leave empty for demo mode)
-python -m uvicorn backend.app:app --port 8000
+cp .env.example .env    # without an AI provider the app runs in demo mode
+python -m uvicorn backend.app:app --host 127.0.0.1 --port 8000
+python -m backend.admin_cli create-admin --email you@university.edu   # in a second terminal
 ```
 
-Open http://localhost:8000.
+Open http://localhost:8000; the admin panel is at http://localhost:8000/admin. Registration is by invitation
+unless you change it.
 
 ## Documentation
 
 * [User guide](docs/USER_GUIDE.md): for professors
 * [Working procedure](docs/WORKING_PROCEDURE.md): step-by-step SOP and checklists
-* [Setup and deployment](docs/DEPLOYMENT.md): installation, settings, hosting, API
+* [Setup and deployment](docs/DEPLOYMENT.md): installation, free hosting, settings, email, backups, API
 * The same guide is built into the app under **Help**.
 
 ## Stack
 
-Python 3.10+, FastAPI, SQLite, APScheduler, Anthropic Python SDK (Claude Opus 5.5 by default), plain JavaScript/HTML/CSS front end with no build step.
+Python 3.10+, FastAPI, SQLite or PostgreSQL, APScheduler, plain JavaScript/HTML/CSS front end with no build step.

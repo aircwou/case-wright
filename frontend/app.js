@@ -4,7 +4,7 @@
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const app = $("#app");
-const state = { me: null, status: null, wizard: null, poll: null, nav: 0 };
+const state = { me: null, status: null, wizard: null, poll: null, nav: 0, hash: "" };
 
 // At most one refresh is ever waiting. state.nav changes on every navigation, so late replies are ignored.
 function stopPoll() { clearTimeout(state.poll); state.poll = null; }
@@ -13,6 +13,17 @@ const safeUrl = (u) => (/^https?:\/\//i.test(String(u ?? "")) ? String(u) : "");
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const when = (t) => { if (!t) return ""; const d = new Date(t * 1000); return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) + ", " + d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }); };
+
+// The server writes the time of the next try in UTC; every other time here is local.
+function localTimes(text) {
+  return String(text ?? "").replace(/(\d\d):(\d\d) UTC on (\d\d) ([A-Z][a-z]{2})/g, (all, h, m, day, mon) => {
+    const month = "JanFebMarAprMayJunJulAugSepOctNovDec".indexOf(mon) / 3;
+    if (!Number.isInteger(month) || month < 0) return all;
+    const now = new Date(), d = new Date(Date.UTC(now.getUTCFullYear(), month, +day, +h, +m));
+    if (now - d > 180 * 864e5) d.setUTCFullYear(d.getUTCFullYear() + 1); // written in December for January
+    return d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }) + " on " + d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  });
+}
 
 function toast(msg, err = false) {
   const t = $("#toast"); t.textContent = msg; t.className = "show" + (err ? " err" : "");
@@ -93,7 +104,27 @@ const routes = [
   [/^#\/help(?:\/([\w-]+))?$/, viewHelp],
 ];
 
+// innerText is empty inside a closed <details>, so open them while reading: otherwise saving would blank those fields.
+function editedFields() {
+  const closed = $$("#pane details:not([open])");
+  closed.forEach((d) => (d.open = true));
+  const fields = $$("#pane [data-path]").map((el) => [el.dataset.path, el.innerText]);
+  closed.forEach((d) => (d.open = false));
+  return fields;
+}
+
+// Hand edits live only in the page until saved, so ask before anything replaces them.
+const editedText = () => editedFields().map(([, text]) => text).join("\u0000");
+const unsaved = () => !!state.editing && editedText() !== state.before;
+function discardEdits(question = "Leave without saving your edits?") {
+  if (unsaved() && !confirm(question)) return false;
+  state.editing = false;
+  return true;
+}
+
 async function router() {
+  state.editing = false;
+  state.hash = location.hash;
   stopPoll();
   const nav = ++state.nav;
   const h = location.hash || "#/";
@@ -124,9 +155,24 @@ async function router() {
   }
   location.hash = "#/";
 }
-window.addEventListener("hashchange", router);
+window.addEventListener("hashchange", () => {
+  // Back button or typed address. Staying: restore the address without redrawing (pushing undoes a Back).
+  if (!discardEdits()) return history.pushState(null, "", state.hash);
+  router();
+});
+window.addEventListener("beforeunload", (e) => { if (unsaved()) { e.preventDefault(); e.returnValue = ""; } });
+// Links ask before the address changes. A link to the page already shown changes no address, so redraw it here
+// (New case during the wizard).
+document.addEventListener("click", (e) => {
+  const a = e.target.closest?.('a[href^="#/"]');
+  if (!a || a.target || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const same = a.getAttribute("href") === location.hash;
+  if (!same && !unsaved()) return;
+  if (!discardEdits()) return e.preventDefault();
+  if (same) { e.preventDefault(); router(); }
+});
 $("#menuBtn").onclick = () => $("#nav").classList.toggle("open");
-$("#logout").onclick = $("#logout2").onclick = async (e) => { e.preventDefault(); await api("/api/auth/logout", { method: "POST" }); state.me = null; state.wizard = null; location.hash = "#/login"; };
+$("#logout").onclick = $("#logout2").onclick = async (e) => { e.preventDefault(); if (!discardEdits()) return; await api("/api/auth/logout", { method: "POST" }); state.me = null; state.wizard = null; location.hash = "#/login"; };
 
 async function updateUnread() {
   try { const me = await api("/api/me"); if (!state.me) return; state.me = me; $("#adminLink").hidden = me.role !== "admin"; const b = $("#unread"); b.hidden = !me.unread; b.textContent = me.unread; } catch {}
@@ -227,7 +273,7 @@ function caseRow(c) {
   const ctx = c.context || {};
   return `<div class="case-item"><div><a href="#/case/${c.id}">${esc(c.title)}</a>
     <div class="small muted">${esc([ctx.industry, ctx.function, ctx.geography].filter(Boolean).join(" · "))} · updated ${when(c.updated_at)}</div>
-    ${c.notice && (c.status === "queued" || c.status === "running") ? `<div class="small muted">${esc(c.notice)}</div>` : ""}</div>
+    ${c.notice && (c.status === "queued" || c.status === "running") ? `<div class="small muted">${esc(localTimes(c.notice))}</div>` : ""}</div>
     <span class="pill ${c.status}">${STATUS_LABEL[c.status] || c.status}${c.status === "running" ? " " + c.progress + "%" : ""}</span></div>`;
 }
 
@@ -341,7 +387,7 @@ function drawContextStep() {
     <div class="card">
       <h2>Step 2. Check the teaching context</h2>
       <div class="ai-suggest"><b>We read your source (${s.chars.toLocaleString()} characters).</b> ${esc(a.summary || "")}
-        ${a.case_worthiness != null ? `<div class="small" style="margin-top:6px">Case potential: <b>${a.case_worthiness}/100</b>. ${esc(a.case_worthiness_reason || "")}</div>` : ""}</div>
+        ${a.case_worthiness != null ? `<div class="small" style="margin-top:6px">Case potential: <b>${esc(a.case_worthiness)}/100</b>. ${esc(a.case_worthiness_reason || "")}</div>` : ""}</div>
       <p class="muted">We've filled these in from the source. Change anything that doesn't fit your course.</p>
       <div class="field"><label for="c_title">Working title <span class="hint">(the AI will suggest a better one)</span></label><input type="text" id="c_title" value="${esc(s.title || a.headline || "")}"></div>
       <div class="row">${selectField("industry", "Industry", "", sc.industry)}${selectField("function", "Business function", "", sc.function)}</div>
@@ -392,7 +438,7 @@ function drawProgress(c) {
   app.innerHTML = `<h1>Writing your case</h1>${steps(3)}
     <div class="card"><h2>${esc(c.title)}</h2>
       <p class="muted">This takes about 3 to 8 minutes, longer if an AI service is busy. You can close this page; we'll put a message in your Inbox${state.status.email ? " and email you" : ""} when it's ready.</p>
-      ${c.notice ? `<div class="case-notice" role="status">${esc(c.notice)}</div>` : ""}
+      ${c.notice ? `<div class="case-notice" role="status">${esc(localTimes(c.notice))}</div>` : ""}
       <div class="progress"><div style="width:${Number(c.progress) || 0}%"></div></div>
       <p style="margin-top:10px"><span class="spinner dark"></span> <b>${esc(c.stage || "Starting")}</b> · ${Number(c.progress) || 0}%</p>
       <ul class="stage-list">${STAGES.map((s, i) => `<li class="${idx > i || c.progress === 100 ? "done" : idx === i ? "now" : ""}">${idx > i ? "✓" : idx === i ? "➜" : "○"} ${s}</li>`).join("")}</ul>
@@ -414,7 +460,7 @@ function pollProgress(c, nav) {
 
 function drawFailed(c) {
   app.innerHTML = `<div class="card"><h1>We couldn't finish this case</h1><p><b>${esc(c.error || "Unknown problem.")}</b></p>
-    ${c.notice ? `<div class="case-notice">${esc(c.notice)}</div>` : ""}
+    ${c.notice ? `<div class="case-notice">${esc(localTimes(c.notice))}</div>` : ""}
     <p class="muted">Your source is saved. You can try again, or start a new case with a different source.</p>
     ${aiNotice()}
     <div class="actions"><button class="btn" id="retry">Try again</button><a class="btn ghost" href="#/new">Use a different source</a><button class="btn ghost" id="del">Delete</button></div></div>`;
@@ -449,7 +495,7 @@ function drawCase(c, tab = "case") {
     <p class="small muted no-print">This is an AI-written draft. Check facts, figures and quotes before you teach or share it.</p>
     <div class="tabs">${TABS.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? "on" : ""}">${l}</button>`).join("")}</div>
     <div id="pane"></div>`;
-  $$(".tabs button").forEach((b) => (b.onclick = () => { if (state.editing && !confirm("Leave without saving your edits?")) return; drawCase(state.case, b.dataset.t); }));
+  $$(".tabs button").forEach((b) => (b.onclick = () => { if (!discardEdits()) return; drawCase(state.case, b.dataset.t); }));
   $("#edit").onclick = () => setEditing(true);
   $("#cancel").onclick = () => drawCase(state.case, tab);
   $("#save").onclick = saveEdits;
@@ -460,6 +506,7 @@ function drawCase(c, tab = "case") {
 }
 
 function setEditing(on) {
+  if (on && !state.editing) state.before = editedText();
   state.editing = on;
   $("#editbar").hidden = !on; $("#pane").classList.toggle("editing", on);
   $$("#pane [data-path]").forEach((el) => (el.contentEditable = on ? "plaintext-only" : "false"));
@@ -475,6 +522,16 @@ function edLines(path, arr, ordered = false) {
 }
 function aiBox(part, placeholder) {
   return `<div class="ai-box no-print"><input type="text" id="aiInstr" placeholder="${esc(placeholder)}"><button class="btn small" id="aiGo" data-part="${part}">✨ Improve with AI</button></div>${aiNotice()}`;
+}
+
+// A case drafted from a news item that could not be read stores {"title","url"} as its reference.
+function sourceLine(kind, ref) {
+  let url = ref, label = ref;
+  if (kind === "event") {
+    try { const e = JSON.parse(ref); url = e.url; label = e.title || e.url; } catch {}
+  }
+  const link = safeUrl(url) ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>` : esc(label);
+  return `Type: ${esc(kind === "event" ? "news event" : kind)}${link ? " · " + link : ""}`;
 }
 
 function drawPane(tab) {
@@ -498,8 +555,8 @@ function drawPane(tab) {
   } else if (tab === "exhibits") {
     pane.innerHTML = aiBox("exhibits", "e.g. Add a 5-year income statement, or convert figures to US dollars") + `<div class="doc">${(ex.exhibits || []).map((e, i) => `
       <h2>Exhibit ${i + 1}: ${ed(`exhibits.exhibits.${i}.title`, e.title, "span")}</h2>
-      <table class="ex"><thead><tr>${(e.columns || []).map((h, j) => `<th>${ed(`exhibits.exhibits.${i}.columns.${j}`, h, "span")}</th>`).join("")}</tr></thead>
-      <tbody>${(e.rows || []).map((r, ri) => `<tr>${(e.columns || []).map((_, j) => `<td>${ed(`exhibits.exhibits.${i}.rows.${ri}.${j}`, r[j] ?? "", "span")}</td>`).join("")}</tr>`).join("")}</tbody></table>
+      <div class="table-wrap"><table class="ex"><thead><tr>${(e.columns || []).map((h, j) => `<th>${ed(`exhibits.exhibits.${i}.columns.${j}`, h, "span")}</th>`).join("")}</tr></thead>
+      <tbody>${(e.rows || []).map((r, ri) => `<tr>${(e.columns || []).map((_, j) => `<td>${ed(`exhibits.exhibits.${i}.rows.${ri}.${j}`, r[j] ?? "", "span")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
       ${e.note ? `<div class="ex-note">Note: ${ed(`exhibits.exhibits.${i}.note`, e.note, "span")}</div>` : ""}
       <div class="ex-note">Source: ${ed(`exhibits.exhibits.${i}.source`, e.source, "span")}</div>`).join("") || "<p>No exhibits.</p>"}</div>`;
   } else if (tab === "stakeholders") {
@@ -509,7 +566,7 @@ function drawPane(tab) {
       <p><b>Likely position:</b> ${ed(`exhibits.stakeholders.${i}.position`, s.position, "span")}</p>
       ${ed(`exhibits.stakeholders.${i}.quote`, s.quote, "p", "quote")}</div>`).join("")}</div>`;
   } else if (tab === "tn") {
-    const total = (tn.session_plan || []).reduce((a, s) => a + (s.minutes || 0), 0);
+    const total = (tn.session_plan || []).reduce((a, s) => a + (Number(s.minutes) || 0), 0);
     pane.innerHTML = aiBox("teaching_note", "e.g. Make it a 60-minute session, or add a role-play exercise") + `<div class="doc">
       <div class="tn-banner">Teaching note: for instructors only. Students don't see this unless you choose to share it.</div>
       <h1>Teaching note</h1>
@@ -518,17 +575,17 @@ function drawPane(tab) {
       <h2>Learning objectives</h2>${edLines("teaching_note.learning_objectives", tn.learning_objectives)}
       <h2>Assignment questions</h2>${edLines("teaching_note.assignment_questions", tn.assignment_questions, true)}
       <h2>Suggested pre-reading</h2>${edLines("teaching_note.pre_reading", tn.pre_reading)}
-      <h2>Session plan (${total} minutes)</h2>${(tn.session_plan || []).map((s, i) => `<h3>${ed(`teaching_note.session_plan.${i}.segment`, s.segment, "span")} · ${s.minutes} min</h3>
+      <h2>Session plan (${total} minutes)</h2>${(tn.session_plan || []).map((s, i) => `<h3>${ed(`teaching_note.session_plan.${i}.segment`, s.segment, "span")} · ${esc(s.minutes)} min</h3>
         ${edLines(`teaching_note.session_plan.${i}.questions`, s.questions)}${ed(`teaching_note.session_plan.${i}.instructor_notes`, s.instructor_notes, "p", "muted")}`).join("")}
       <h2>Analysis and model answers</h2>${(tn.analysis || []).map((a, i) => `<h3>${ed(`teaching_note.analysis.${i}.question`, a.question, "span")}</h3>${ed(`teaching_note.analysis.${i}.model_answer`, a.model_answer)}`).join("")}
       <h2>Quantitative walkthrough</h2>${ed("teaching_note.quantitative_walkthrough", tn.quantitative_walkthrough)}
       <h2>Board plan</h2>${ed("teaching_note.board_plan", tn.board_plan)}
       <h2>Epilogue</h2>${ed("teaching_note.epilogue", tn.epilogue)}
-      <h2>Assessment rubric</h2><table class="ex"><thead><tr><th>Criterion</th><th>Excellent</th><th>Adequate</th><th>Weak</th></tr></thead><tbody>
-      ${(tn.rubric || []).map((r, i) => `<tr>${["criterion", "excellent", "adequate", "weak"].map((k) => `<td>${ed(`teaching_note.rubric.${i}.${k}`, r[k], "span")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+      <h2>Assessment rubric</h2><div class="table-wrap"><table class="ex"><thead><tr><th>Criterion</th><th>Excellent</th><th>Adequate</th><th>Weak</th></tr></thead><tbody>
+      ${(tn.rubric || []).map((r, i) => `<tr>${["criterion", "excellent", "adequate", "weak"].map((k) => `<td>${ed(`teaching_note.rubric.${i}.${k}`, r[k], "span")}</td>`).join("")}</tr>`).join("")}</tbody></table></div></div>`;
   } else if (tab === "quality") {
     const q = p.quality || {};
-    pane.innerHTML = `<div class="card"><div class="row" style="align-items:center"><div style="flex:0 0 auto"><div class="score-ring">${q.overall_score ?? "–"}<span class="muted" style="font-size:1rem">/100</span></div></div>
+    pane.innerHTML = `<div class="card"><div class="row" style="align-items:center"><div style="flex:0 0 auto"><div class="score-ring">${esc(q.overall_score ?? "–")}<span class="muted" style="font-size:1rem">/100</span></div></div>
       <div><h2 style="margin:0">Quality check</h2><p class="muted" style="margin:0">An automatic editorial review. Please read the case yourself before teaching it.</p></div></div>
       ${(q.checks || []).map((c) => `<div class="check"><span class="mark ${c.passed ? "y" : "n"}">${c.passed ? "✓" : "!"}</span><div><b>${esc(c.name)}</b><div class="muted small">${esc(c.note)}</div></div></div>`).join("")}
       <h3 style="margin-top:20px">Faithfulness to the source</h3><p>${esc(q.source_fidelity)}</p>
@@ -537,7 +594,7 @@ function drawPane(tab) {
       ${p.models ? `<p class="small muted">Written with: ${esc([...new Set(Object.values(p.models).map((m) => `${m.provider} (${m.model})`))].join(", "))}</p>` : ""}</div>`;
   } else if (tab === "source") {
     const a = p.analysis || {};
-    pane.innerHTML = `<div class="card"><h2>Source</h2><p class="muted">Type: ${esc(state.case.source_kind)} · ${safeUrl(state.case.source_ref) ? `<a href="${esc(state.case.source_ref)}" target="_blank" rel="noopener">${esc(state.case.source_ref)}</a>` : esc(state.case.source_ref)}</p>
+    pane.innerHTML = `<div class="card"><h2>Source</h2><p class="muted" style="overflow-wrap:anywhere">${sourceLine(state.case.source_kind, state.case.source_ref)}</p>
       <h3>Key facts we found</h3><ul>${(a.key_facts || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
       <h3>Figures</h3><ul>${(a.figures || []).map((f) => `<li><b>${esc(f.label)}:</b> ${esc(f.value)} <span class="muted small">"${esc(f.source_quote)}"</span></li>`).join("")}</ul>
       <details><summary>Full source text</summary><div class="preview" style="max-height:500px">${esc(state.case.source_text)}</div></details></div>`;
@@ -547,12 +604,14 @@ function drawPane(tab) {
     const run = async () => {
       const instr = $("#aiInstr").value.trim();
       if (!instr) return toast("Type what you'd like to change first.", true);
+      if (!discardEdits("The AI revision will replace your unsaved edits. Continue without saving them?")) return;
+      const nav = state.nav;
       busy(go, true, "Revising… (1-3 min)");
       try {
         const r = await api(`/api/cases/${state.case.id}/refine`, { method: "POST", json: { part: go.dataset.part, instruction: instr } });
         state.pkg[r.part] = r.value;
         toast(r.demo ? "Demo mode: no changes were made." : "Done! Your case was revised. (Earlier version saved in History.)");
-        const c = await api("/api/cases/" + state.case.id); drawCase(c, tab);
+        const c = await api("/api/cases/" + state.case.id); if (nav === state.nav) drawCase(c, tab);
       } catch (e) { toast(e.message, true); busy(go, false); }
     };
     go.onclick = run; $("#aiInstr").onkeydown = (e) => e.key === "Enter" && run();
@@ -567,12 +626,13 @@ function setPath(obj, path, value) {
 
 async function saveEdits() {
   const pkg = structuredClone(state.pkg);
-  $$("#pane [data-path]").forEach((el) => setPath(pkg, el.dataset.path, el.innerText.replace(/\n{3,}/g, "\n\n").trim()));
+  editedFields().forEach(([path, text]) => setPath(pkg, path, text.replace(/\n{3,}/g, "\n\n").trim()));
   const b = $("#save"); busy(b, true, "Saving…");
+  const nav = state.nav;
   try {
     await api("/api/cases/" + state.case.id, { method: "PUT", json: { package: pkg } });
     toast("Saved."); const c = await api("/api/cases/" + state.case.id);
-    drawCase(c, $(".tabs button.on").dataset.t);
+    if (nav === state.nav) drawCase(c, $(".tabs button.on").dataset.t);
   } catch (e) { toast(e.message, true); busy(b, false); }
 }
 
@@ -581,6 +641,7 @@ function shareDialog() {
   const c = state.case; c.share_url = localUrl(c.share_url);
   const card = modal(`<h2>Share with students</h2>
     <p class="muted">Students open the link in any browser. No account needed. Anyone who has the link can see the case and exhibits, and the teaching note only if you tick it. They never see the source. Review the case first.</p>
+    <p class="muted small">Turning the link off and on again creates a new link: links you have already handed out stop working.</p>
     <label style="display:flex;gap:10px;align-items:center;font-weight:500"><input type="checkbox" id="shOn" ${c.share_url ? "checked" : ""}> Turn on the student link</label>
     <label style="display:flex;gap:10px;align-items:center;font-weight:500;margin-top:10px"><input type="checkbox" id="shTn" ${c.share_teaching_note ? "checked" : ""}> Also include the teaching note <span class="hint">(only for co-instructors)</span></label>
     <div id="shLink" style="margin-top:16px"></div>
@@ -595,11 +656,12 @@ function shareDialog() {
 
 function downloadDialog() {
   const id = state.case.id;
+  const keep = state.editing ? " download" : ""; // without it the browser warns about leaving the page
   modal(`<h2>Download</h2><p class="muted">Word files open in Microsoft Word, Google Docs and LibreOffice, so you can format them your way.</p>
     <div class="actions" style="flex-direction:column;align-items:stretch">
-      <a class="btn" href="/api/cases/${id}/export?part=case">📄 Student case + exhibits (Word)</a>
-      <a class="btn ghost" href="/api/cases/${id}/export?part=tn">🔒 Teaching note only (Word)</a>
-      <a class="btn ghost" href="/api/cases/${id}/export?part=all">📦 Full package (Word)</a>
+      <a class="btn" href="/api/cases/${id}/export?part=case"${keep}>📄 Student case + exhibits (Word)</a>
+      <a class="btn ghost" href="/api/cases/${id}/export?part=tn"${keep}>🔒 Teaching note only (Word)</a>
+      <a class="btn ghost" href="/api/cases/${id}/export?part=all"${keep}>📦 Full package (Word)</a>
       <button class="btn ghost" id="pdf">🖨️ Print or save as PDF (current tab)</button>
     </div><div class="actions"><button class="btn ghost" data-close>Close</button></div>`);
   $("#pdf").onclick = () => { closeModal(); setTimeout(() => window.print(), 200); };
@@ -611,13 +673,13 @@ async function moreDialog() {
   modal(`<h2>History and more</h2><p class="muted">Every save and AI revision is kept. Restore any earlier version.</p>
     <div style="max-height:300px;overflow:auto">${vs.map((v, i) => `<div class="case-item"><div><b>${esc(v.note)}</b><div class="small muted">${when(v.created_at)}</div></div>${i ? `<button class="btn ghost small" data-v="${v.id}">Restore</button>` : `<span class="pill ready">Current</span>`}</div>`).join("")}</div>
     <div class="actions"><button class="btn danger small" id="delCase">Delete this case</button><button class="btn ghost" data-close>Close</button></div>`);
-  $$("[data-v]").forEach((b) => (b.onclick = async () => { await api(`/api/cases/${c.id}/versions/${b.dataset.v}/restore`, { method: "POST" }); closeModal(); toast("Version restored."); viewCase(c.id); }));
+  $$("[data-v]").forEach((b) => (b.onclick = async () => { if (!discardEdits("Restoring replaces your unsaved edits. Continue without saving them?")) return; await api(`/api/cases/${c.id}/versions/${b.dataset.v}/restore`, { method: "POST" }); closeModal(); toast("Version restored."); viewCase(c.id); }));
   $("#delCase").onclick = () => deleteCase(c);
 }
 
 async function deleteCase(c) {
   if (!confirm(`Delete "${c.title}"? This can't be undone.`)) return;
-  await api("/api/cases/" + c.id, { method: "DELETE" }); closeModal(); toast("Case deleted."); location.hash = "#/cases";
+  await api("/api/cases/" + c.id, { method: "DELETE" }); state.editing = false; closeModal(); toast("Case deleted."); location.hash = "#/cases";
 }
 
 /* ------------------------------------------------------------------ shared (student) view */
@@ -632,7 +694,7 @@ async function viewShared(token) {
     <h1>${esc(s.blueprint?.title || s.title)}</h1>${s.blueprint?.subtitle ? `<p class="subtitle">${esc(s.blueprint.subtitle)}</p>` : ""}
     <div class="disclaimer">Prepared by ${esc(s.author)}${s.institution ? ", " + esc(s.institution) : ""}. This case was developed solely as the basis for class discussion.</div>
     ${para(n.opening)}${(n.sections || []).map((x) => `<h2>${esc(x.heading)}</h2>${para(x.body)}`).join("")}<h2>The Decision</h2>${para(n.closing)}
-    ${(ex.exhibits || []).map((e, i) => `<h2>Exhibit ${i + 1}: ${esc(e.title)}</h2><table class="ex"><thead><tr>${(e.columns || []).map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${(e.rows || []).map((r) => `<tr>${(e.columns || []).map((_, j) => `<td>${esc(r[j] ?? "")}</td>`).join("")}</tr>`).join("")}</tbody></table>${e.note ? `<div class="ex-note">Note: ${esc(e.note)}</div>` : ""}<div class="ex-note">Source: ${esc(e.source)}</div>`).join("")}
+    ${(ex.exhibits || []).map((e, i) => `<h2>Exhibit ${i + 1}: ${esc(e.title)}</h2><div class="table-wrap"><table class="ex"><thead><tr>${(e.columns || []).map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${(e.rows || []).map((r) => `<tr>${(e.columns || []).map((_, j) => `<td>${esc(r[j] ?? "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>${e.note ? `<div class="ex-note">Note: ${esc(e.note)}</div>` : ""}<div class="ex-note">Source: ${esc(e.source)}</div>`).join("")}
     ${(ex.stakeholders || []).length ? `<h2>Exhibit ${(ex.exhibits || []).length + 1}: Stakeholder perspectives</h2>${ex.stakeholders.map((x) => `<div class="stake"><h3>${esc(x.name)}</h3><div class="muted">${esc(x.role)}</div><p>${esc(x.interests)}</p><p class="quote">${esc(x.quote)}</p></div>`).join("")}` : ""}
     ${tn ? sharedTeachingNote(tn) : ""}
   </div><p class="no-print muted small" style="text-align:center;margin-top:16px"><button class="linkbtn" id="printShared">Print or save as PDF</button> · Made with Casewright</p>`;
@@ -655,7 +717,7 @@ function sharedTeachingNote(tn) {
     ${section("Quantitative walkthrough", text(tn.quantitative_walkthrough))}
     ${section("Board plan", text(tn.board_plan))}
     ${section("Epilogue", text(tn.epilogue))}
-    ${section("Assessment rubric", (tn.rubric || []).length ? `<table class="ex"><thead><tr><th>Criterion</th><th>Excellent</th><th>Adequate</th><th>Weak</th></tr></thead><tbody>${tn.rubric.map((r) => `<tr>${["criterion", "excellent", "adequate", "weak"].map((k) => `<td>${esc(r[k])}</td>`).join("")}</tr>`).join("")}</tbody></table>` : "")}`;
+    ${section("Assessment rubric", (tn.rubric || []).length ? `<div class="table-wrap"><table class="ex"><thead><tr><th>Criterion</th><th>Excellent</th><th>Adequate</th><th>Weak</th></tr></thead><tbody>${tn.rubric.map((r) => `<tr>${["criterion", "excellent", "adequate", "weak"].map((k) => `<td>${esc(r[k])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : "")}`;
 }
 const para = (t) => String(t || "").split(/\n\n+/).map((x) => `<p>${esc(x)}</p>`).join("");
 
@@ -689,7 +751,7 @@ async function viewMonitor() {
 
 function drawEvents(events, dismissed = false) {
   $("#events").innerHTML = events.length ? events.map((e) => `<div class="event">
-      <div class="score ${e.score >= 75 ? "hi" : ""}" title="Case-worthiness score">${e.score}</div>
+      <div class="score ${e.score >= 75 ? "hi" : ""}" title="Case-worthiness score">${esc(e.score)}</div>
       <div><h3>${safeUrl(e.url) ? `<a href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">${esc(e.title)}</a>` : esc(e.title)}</h3>
         <div class="small muted">${esc(e.source || "")} ${e.published ? "· " + esc(e.published) : ""} · ${esc(e.watchlist || "")}</div>
         <p style="margin:6px 0 0"><b>Possible dilemma:</b> ${esc(e.dilemma)}</p><p class="small muted" style="margin:0">${esc(e.rationale)}</p></div>

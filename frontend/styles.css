@@ -31,7 +31,9 @@ nav a.active { background: var(--brand-soft); color: var(--brand); }
 .topbar .menu-btn, nav .mobile-only { display: none; }
 .banner { background: var(--warn-soft); color: #78350f; padding: 10px 24px; border-bottom: 1px solid #f5d9a8; }
 
-main { max-width: 1120px; margin: 0 auto; padding: 32px 24px 80px; outline: none; }
+main { max-width: 1120px; margin: 0 auto; padding: 32px 24px 80px; outline: none; overflow-wrap: break-word; }
+/* Flex and grid items need this too, or one long word or address widens the whole page on a phone. */
+.case-head > div:not(.toolbar), .event > div:nth-child(2), .chip { min-width: 0; overflow-wrap: anywhere; }
 
 /* buttons & inputs */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid transparent;
@@ -70,6 +72,8 @@ input:focus, select:focus, textarea:focus, [contenteditable]:focus { outline: 3p
 .pill.failed { background: var(--bad-soft); color: var(--bad); }
 .case-item { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--line); }
 .case-item:last-child { border-bottom: 0; }
+.case-item > div:first-child { min-width: 0; overflow-wrap: anywhere; }
+.case-item > .btn, .case-item > .pill { flex: none; }
 .case-item a { font-weight: 600; text-decoration: none; color: var(--ink); }
 .case-item a:hover { color: var(--brand-2); }
 .empty { text-align: center; padding: 40px 20px; color: var(--muted); }
@@ -118,6 +122,7 @@ input:focus, select:focus, textarea:focus, [contenteditable]:focus { outline: 3p
 .ed { white-space: pre-wrap; border-radius: 6px; padding: 2px 4px; margin: -2px -4px; }
 .editing .ed { background: #fffbea; box-shadow: inset 0 0 0 1px #f3d675; cursor: text; }
 .editing .ed:empty::before { content: "Click to type…"; color: #b8a25e; }
+.table-wrap { overflow-x: auto; }
 table.ex { border-collapse: collapse; width: 100%; font-family: var(--sans); font-size: .92rem; margin: 10px 0; }
 table.ex th, table.ex td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
 table.ex th { background: var(--brand-soft); }
@@ -201,5 +206,6 @@ pre { background: #0f172a; color: #e2e8f0; padding: 14px; border-radius: 10px; o
   main { padding: 0; max-width: none; }
   .doc { border: 0; box-shadow: none; padding: 0; }
   .print-all [data-pane] { display: block !important; page-break-before: always; }
+  .table-wrap { overflow: visible; }
   table.ex { page-break-inside: avoid; }
 }

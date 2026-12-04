@@ -179,8 +179,9 @@ function el(sel) {
 const timers = new Map(); let nextTimer = 1;
 const calls = [], replies = {};
 const ctx = {
-  document: { querySelector: el, querySelectorAll: () => [], title: "" },
+  document: { querySelector: el, querySelectorAll: () => [], addEventListener() {}, title: "" },
   window: { addEventListener() {}, scrollTo() {} },
+  history: { pushState() {} },
   location: { hash: "#/", origin: "http://x" },
   navigator: {}, console, FormData: class {}, structuredClone, encodeURIComponent, decodeURIComponent,
   setTimeout: (fn, ms) => { timers.set(nextTimer, { fn, ms }); return nextTimer++; },
@@ -296,6 +297,117 @@ def test_case_notices_are_shown():
     out.timers_after = polls();
     """)
     assert out == {"progress": True, "timers": 1, "ready": True, "timers_after": 0}
+
+
+def test_news_case_source_tab_and_package_numbers():
+    out = run_js("""
+    run("state.pkg = { teaching_note: { session_plan: [{ minutes: '<img src=x>' }, { minutes: 5 }] }, quality: { overall_score: '<img src=y>' } }");
+    const source = (kind, ref) => {
+      run("state.case = " + JSON.stringify({ source_kind: kind, source_ref: ref, source_text: "" }));
+      run('drawPane("source")');
+      return el("#pane").innerHTML;
+    };
+    out.news = source("event", JSON.stringify({ title: "Big <News>", url: "https://news.example/a" }));
+    out.unsafe = source("event", JSON.stringify({ title: "T", url: "javascript" + ":alert(1)" }));
+    out.broken = source("event", "not json");
+    out.link = source("url", "https://site.example/story");
+    run('drawPane("tn")'); out.tn = el("#pane").innerHTML;
+    run('drawPane("quality")'); out.quality = el("#pane").innerHTML;
+    out.local = run('localTimes("Writing will continue at about 12:30 UTC on 04 Dec. Saved.")');
+    """)
+    assert '<a href="https://news.example/a"' in out["news"] and ">Big &lt;News&gt;</a>" in out["news"]
+    assert "news event" in out["news"] and "{" not in out["news"].split("<h3>")[0]
+    assert "<a " not in out["unsafe"] and "not json" in out["broken"]
+    assert '<a href="https://site.example/story"' in out["link"]
+    assert "<img" not in out["tn"] and "Session plan (5 minutes)" in out["tn"]
+    assert "<img" not in out["quality"]
+    assert "UTC" not in out["local"] and out["local"].startswith("Writing will continue at about ")
+    assert out["local"].endswith(". Saved.")
+
+
+def test_saving_reads_fields_inside_collapsed_sections():
+    # As in browsers, a field inside a closed <details> has no innerText until the section is opened.
+    out = run_js("""
+    const details = { open: false };
+    const field = { dataset: { path: "blueprint.decision_question" }, get innerText() { return details.open ? "KEEP ME" : ""; } };
+    ctx.document.querySelectorAll = (s) => s === "#pane details:not([open])" ? [details] : s === "#pane [data-path]" ? [field] : [];
+    out.fields = run("editedFields()");
+    out.closed_again = !details.open;
+    """)
+    assert out == {"fields": [["blueprint.decision_question", "KEEP ME"]], "closed_again": True}
+
+
+# A DOM just large enough for admin.js. Like the real one, it turns anything that is not a node into text.
+ADMIN_HARNESS = r"""
+const vm = require("vm"), fs = require("fs");
+class Node {
+  constructor(tag) { this.tag = tag; this.children = []; this.attrs = {}; this.listeners = {}; this.value = ""; this.open = false; }
+  append(...c) { this.children.push(...c.map((x) => (x instanceof Node ? x : String(x)))); }
+  replaceChildren(...c) { this.children = []; this.append(...c); }
+  setAttribute(k, v) { this.attrs[k] = v; if (k === "id") this.id = v; if (k === "value") this.value = v; }
+  getAttribute(k) { return this.attrs[k]; }
+  addEventListener(k, fn) { this.listeners[k] = fn; }
+  showModal() { this.open = true; }
+  close() { this.open = false; }
+  focus() {}
+  get textContent() { return this.children.map((c) => (c instanceof Node ? c.textContent : c)).join(" "); }
+  set textContent(t) { this.children = [String(t)]; }
+  all(tag) { return this.children.filter((c) => c instanceof Node).flatMap((c) => (c.tag === tag ? [c] : []).concat(c.all(tag))); }
+}
+const byId = {};
+const replies = {
+  "/api/admin/me": { id: "a", email: "admin@uni.example", session_expires_at: 2000000000 },
+  "/api/admin/overview": { users: {}, cases: {} },
+  "/api/admin/invitations": { invitations: [], code: "THE-CODE", link: "https://x.example/#/register/THE-CODE" },
+  "/api/admin/users": { users: [{ id: "u", name: "Prof U", email: "u@uni.example", institution: "THE INSTITUTE", role: "user", cases: 0 }] },
+  "/api/admin/users/u/reset-password": { temporary_password: "TEMP-PASSWORD" },
+};
+const ctx = {
+  document: { getElementById: (id) => (byId[id] ||= new Node(id)), createElement: (tag) => new Node(tag), querySelectorAll: () => [] },
+  window: { addEventListener() {} }, location: { hash: "" }, navigator: {}, console, setTimeout, clearTimeout,
+  HTMLTableCellElement: class {}, confirm: () => true,
+  fetch: async (path) => ({ ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => replies[path.split("?")[0]] }),
+};
+vm.createContext(ctx);
+const settle = () => new Promise((r) => setImmediate(() => setImmediate(r)));
+async function main() {
+  vm.runInContext(fs.readFileSync(process.argv[1] + "/admin.js", "utf8"), ctx);
+  await settle();
+  const app = byId.app, dialog = byId.dialog, out = {};
+  const section = async (name) => { ctx.location.hash = "#" + name; await vm.runInContext("render()", ctx); };
+  const shown = () => ({ text: dialog.textContent, values: dialog.all("code").map((c) => c.textContent),
+    buttons: dialog.all("button").map((b) => b.textContent) });
+
+  await section("invitations");
+  app.all("form")[0].listeners.submit({ preventDefault() {}, submitter: null });
+  await settle();
+  out.invitation = shown();
+
+  await section("users");
+  out.users = app.textContent;
+  const reset = app.all("button").find((b) => b.textContent === "Reset password");
+  reset.listeners.click({ currentTarget: reset });
+  await settle();
+  out.reset = shown();
+  process.stdout.write(JSON.stringify(out));
+}
+main().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_admin_shows_invitation_codes_and_temporary_passwords():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js is not installed")
+    r = subprocess.run([node, "-e", ADMIN_HARNESS, str(FRONTEND)], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    out = json.loads(r.stdout)
+    assert out["invitation"]["values"] == ["https://x.example/#/register/THE-CODE", "THE-CODE"]
+    assert out["invitation"]["buttons"] == ["Copy", "Copy", "Done"]
+    assert out["reset"]["values"] == ["TEMP-PASSWORD"] and out["reset"]["buttons"] == ["Copy", "Done"]
+    assert "THE INSTITUTE" in out["users"]
+    for text in (out["invitation"]["text"], out["reset"]["text"], out["users"]):
+        assert "[object" not in text
 
 
 # --------------------------------------------------------------------------- deployment files

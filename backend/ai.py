@@ -1,4 +1,4 @@
-"""The multi-stage case writing pipeline, powered by Claude.
+"""The multi-stage case writing pipeline.
 
 Stage 1  Source analysis     facts, figures, actors, and a suggested teaching context
 Stage 2  Case blueprint      learning objectives, protagonist, decision dilemma, options
@@ -7,40 +7,41 @@ Stage 4  Stakeholders and quantitative exhibits
 Stage 5  Teaching note       synopsis, discussion plan, model answers, board plan, rubric
 Stage 6  Quality review      consistency and source-fidelity checks
 
-Each stage is a separate Claude call that returns schema-validated JSON
-(structured outputs), so the front end can render and edit every part.
+Each stage is one call that returns schema-checked JSON, so the front end can render and edit
+every part. Which AI service answers is decided by call_json, from the administrator's list.
 """
 from __future__ import annotations
 
 import json
 import logging
+import time
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import replace
 from typing import Callable
 
-from . import config, provider_store, settings
+from . import config, provider_store, providers, settings
 
 log = logging.getLogger("casewright.ai")
 
-FALLBACK_BETA = "server-side-fallback-2026-07-01"
+NOT_SET_UP = ("No AI service is set up for this yet. Please ask the administrator to add an AI provider "
+              "(or to turn on demo mode).")
+# Providers of these kinds are only ever used to screen news.
+SCREENING_ONLY_KINDS = ("groq",)
 
 
 class AIError(Exception):
-    pass
+    """The message is safe to show to users. `kind` is a providers error kind ("" if not known);
+    rate_limit and unavailable mean that trying again later may work."""
 
-
-_client = None
-
-
-def client():
-    global _client
-    if _client is None:
-        import anthropic
-        _client = anthropic.Anthropic(max_retries=3)
-    return _client
+    def __init__(self, message: str, kind: str = "", retry_after: float | None = None):
+        super().__init__(message)
+        self.kind = kind
+        self.retry_after = retry_after
 
 
 _attribution: ContextVar[dict | None] = ContextVar("ai_attribution", default=None)
+_answered_by: ContextVar[dict | None] = ContextVar("ai_answered_by", default=None)
 
 
 @contextmanager
@@ -57,53 +58,95 @@ def attributed_to() -> dict:
     return _attribution.get() or {"user_id": "", "case_id": ""}
 
 
+def _env_provider(task: str) -> provider_store.ProviderConfig:
+    return provider_store.ProviderConfig(
+        id="", name="Anthropic", kind="anthropic", base_url="",
+        model=config.SCREEN_MODEL if task == "screening" else config.MODEL, api_key="")
+
+
+def _chain(task: str) -> list[provider_store.ProviderConfig]:
+    """The providers to try for a task, read afresh so that changes apply to the next call."""
+    def writing():
+        return [p for p in provider_store.chain("writing") if p.kind not in SCREENING_ONLY_KINDS]
+
+    if task == "screening":
+        found = provider_store.chain("screening") or writing()
+    else:
+        found = writing()
+    if not found and config.has_ai_credentials() and not any(map(provider_store.chain, provider_store.TASKS)):
+        found = [_env_provider(task)]
+    return found
+
+
 def public_info() -> dict:
     """What /api/status says about the AI: the model label and who receives users' material."""
     names: list[str] = []
+    model = config.MODEL
     if not settings.demo_mode():
-        for task in provider_store.TASKS:
-            names += [p.name for p in provider_store.chain(task) if p.name not in names]
-        if not names and config.has_ai_credentials():
-            names = ["Anthropic"]
-    return {"model": config.MODEL, "providers": names}
+        writing = _chain("writing")
+        if writing:
+            model = writing[0].model or writing[0].name
+        for p in writing + _chain("screening"):
+            if p.name not in names:
+                names.append(p.name)
+    return {"model": model, "providers": names}
+
+
+def _failure(errors: list[providers.ProviderError]) -> AIError:
+    """One message for the user after every provider has failed."""
+    waitable = [e for e in errors if e.kind in ("rate_limit", "unavailable")]
+    if waitable:
+        hints = [e.retry_after for e in waitable if e.retry_after is not None]
+        limited = any(e.kind == "rate_limit" for e in waitable)
+        message = ("The AI services have reached their usage limit. Please try again later." if limited else
+                   "The AI services are not available right now. Please try again in a few minutes.")
+        return AIError(message, "rate_limit" if limited else "unavailable", min(hints) if hints else None)
+    last = errors[-1]
+    advice = {
+        "auth": "Please ask the administrator to check the AI provider settings.",
+        "config": "Please ask the administrator to check the AI provider settings.",
+        "too_large": "Try a shorter source, or ask the administrator to check the provider's size limits.",
+        "refused": "Try a different source or adjust the context.",
+        "bad_output": "Please try again.",
+    }.get(last.kind, "Please try again.")
+    return AIError(f"{last} {advice}", last.kind)
 
 
 def call_json(system: str, user: str, schema: dict, *, task: str = "writing", model: str | None = None,
               effort: str = "high", max_tokens: int = 32000) -> dict:
     """One AI call that must return JSON matching `schema`. The pipeline's only route to a model.
-    `task` is "writing" or "screening"; it selects the provider chain (not used yet: Claude only)."""
-    import anthropic
-    model = model or config.MODEL
-    try:
-        with client().beta.messages.stream(
-            model=model,
-            max_tokens=max_tokens,
-            system=system,
-            messages=[{"role": "user", "content": user}],
-            thinking={"type": "adaptive"},
-            output_config={"effort": effort, "format": {"type": "json_schema", "schema": schema}},
-            betas=[FALLBACK_BETA],
-            fallbacks="default",
-        ) as stream:
-            msg = stream.get_final_message()
-    except anthropic.AuthenticationError:
-        raise AIError("The AI service rejected the API key. Ask your administrator to check ANTHROPIC_API_KEY.")
-    except anthropic.RateLimitError:
-        raise AIError("The AI service is busy right now. Please try again in a minute.")
-    except anthropic.APIStatusError as e:
-        raise AIError(f"The AI service returned an error ({e.status_code}). Please try again.")
-    except anthropic.APIConnectionError:
-        raise AIError("Couldn't reach the AI service. Check the server's internet connection.")
-
-    if msg.stop_reason == "refusal":
-        raise AIError("The AI declined to write this case from the source provided. Try a different source or adjust the context.")
-    if msg.stop_reason == "max_tokens":
-        raise AIError("The response was too long and got cut off. Try a shorter case length.")
-    text = next((b.text for b in msg.content if b.type == "text"), "")
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        raise AIError("The AI returned an unreadable response. Please try again.")
+    `task` is "writing" or "screening"; it selects the provider chain. Providers are tried in order.
+    `model` overrides the configured model for Anthropic only (model names differ elsewhere)."""
+    chain = _chain(task)
+    if not chain:
+        raise AIError(NOT_SET_UP, "config")
+    who = attributed_to()
+    errors: list[providers.ProviderError] = []
+    for cfg in chain:
+        if model and cfg.kind == "anthropic":
+            cfg = replace(cfg, model=model)
+        if cfg.max_input_chars and len(system) + len(user) > cfg.max_input_chars:
+            errors.append(providers.ProviderError("too_large", f"The material is too long for {cfg.name}."))
+            continue
+        adapter = None
+        try:
+            adapter = providers.get_adapter(cfg)
+            result = adapter.complete_json(system, user, schema, effort=effort, max_tokens=max_tokens)
+        except providers.ProviderError as e:
+            error = e
+        except Exception as e:  # only the class name: the text could hold request details
+            log.error("Provider %s failed unexpectedly: %s", cfg.name, e.__class__.__name__)
+            error = providers.ProviderError("unavailable", f"{cfg.name} could not be used.")
+        else:
+            error = None
+        if adapter is not None:
+            providers.record_attempts(cfg, adapter, task=task, **who)
+        if error is None:
+            _answered_by.set({"provider": cfg.name, "model": result.model})
+            return result.data
+        log.warning("AI provider %s: %s (%s)", cfg.name, error.kind, error)
+        errors.append(error)
+    raise _failure(errors)
 
 
 # --------------------------------------------------------------------------- schemas
@@ -223,6 +266,7 @@ LENGTHS = {"short": "about 1,500 words", "standard": "about 3,000 words", "long"
 
 
 def analyze_source(source_text: str, hint: dict | None = None) -> dict:
+    source_text, _ = condense_source(source_text)
     user = f"""Analyse this source material as the raw material for a teaching case.
 
 <source>
@@ -409,30 +453,112 @@ STAGES = [
 
 
 def generate_package(source_text: str, ctx: dict, on_stage: Callable[[str, str, int], None],
-                     analysis: dict | None = None) -> dict:
-    """Run every stage and return the complete case package."""
+                     analysis: dict | None = None, checkpoints: dict | None = None,
+                     on_checkpoint: Callable[[str, object, dict], None] | None = None) -> dict:
+    """Run every stage and return the complete case package.
+
+    `checkpoints` holds finished work as {key: {"output", "provider", "model"}}; those stages are
+    not run again. `on_checkpoint(key, output, {"provider", "model"})` is called after each new one."""
+    saved = checkpoints or {}
+    models: dict = {}
+
+    def step(key: str, run: Callable[[], object], record: bool = True):
+        if key in saved:
+            output, who = saved[key]["output"], {k: saved[key].get(k, "") for k in ("provider", "model")}
+        else:
+            _answered_by.set(None)
+            output = run()
+            who = _answered_by.get() or {"provider": "", "model": ""}
+            if on_checkpoint:
+                on_checkpoint(key, output, who)
+        if record and who["model"]:
+            models[key] = who
+        return output
+
     pkg: dict = {"context": ctx}
     on_stage(*STAGES[0])
-    pkg["analysis"] = analysis or analyze_source(source_text, ctx)
+    source_text, notices = condense_source(
+        source_text, lambda n, run: step(f"source:{n}", run, record=False))
+    pkg["analysis"] = analysis or step("analysis", lambda: analyze_source(source_text, ctx))
     # Fill any context the professor left blank with what the analysis suggests.
     for k, v in pkg["analysis"].get("suggested_context", {}).items():
         if not ctx.get(k):
             ctx[k] = v
     on_stage(*STAGES[1])
-    pkg["blueprint"] = build_blueprint(source_text, pkg["analysis"], ctx)
+    pkg["blueprint"] = step("blueprint", lambda: build_blueprint(source_text, pkg["analysis"], ctx))
     on_stage(*STAGES[2])
-    pkg["narrative"] = write_narrative(source_text, pkg["analysis"], pkg["blueprint"], ctx)
+    pkg["narrative"] = step("narrative", lambda: write_narrative(source_text, pkg["analysis"], pkg["blueprint"], ctx))
     on_stage(*STAGES[3])
-    pkg["exhibits"] = build_exhibits(source_text, pkg["analysis"], pkg["blueprint"], pkg["narrative"], ctx)
+    pkg["exhibits"] = step("exhibits", lambda: build_exhibits(
+        source_text, pkg["analysis"], pkg["blueprint"], pkg["narrative"], ctx))
     on_stage(*STAGES[4])
-    pkg["teaching_note"] = write_teaching_note(pkg["blueprint"], pkg["narrative"], pkg["exhibits"], ctx)
+    pkg["teaching_note"] = step("teaching_note", lambda: write_teaching_note(
+        pkg["blueprint"], pkg["narrative"], pkg["exhibits"], ctx))
     on_stage(*STAGES[5])
-    pkg["quality"] = quality_review(source_text, {k: pkg[k] for k in ("blueprint", "narrative", "exhibits", "teaching_note")})
+    pkg["quality"] = step("quality", lambda: quality_review(
+        source_text, {k: pkg[k] for k in ("blueprint", "narrative", "exhibits", "teaching_note")}))
     pkg["context"] = ctx
+    pkg["notices"] = notices
+    pkg["models"] = models
     return pkg
 
 
+# --------------------------------------------------------------------------- long sources
+
+SUMMARY_SCHEMA = obj({"summary": S})
+
+
+def _source_budget() -> int | None:
+    """How much source text fits beside the rest of a request for the first writing provider.
+    None when it has no input limit."""
+    chain = _chain("writing")
+    limit = chain[0].max_input_chars if chain else None
+    return max(limit // 2, 1000) if limit else None
+
+
+def _split(text: str, size: int) -> list[str]:
+    parts = []
+    while len(text) > size:
+        cut = max(text.rfind("\n", size // 2, size), text.rfind(". ", size // 2, size) + 1)
+        cut = cut if cut > 0 else size
+        parts.append(text[:cut])
+        text = text[cut:]
+    return parts + [text]
+
+
+def condense_source(source_text: str, step: Callable | None = None) -> tuple[str, list[str]]:
+    """(text to work from, notices for the user). A source that is too long for the first writing
+    provider is summarised part by part. `step(n, run)` lets the caller checkpoint each part."""
+    budget = _source_budget()
+    if not budget or len(source_text) <= budget:
+        return source_text, []
+    parts = _split(source_text, budget)
+    target = max(budget // len(parts) - 100, 200)
+    step = step or (lambda n, run: run())
+    summaries = []
+    for n, part in enumerate(parts):
+        user = f"""This is part {n + 1} of {len(parts)} of a long source for a teaching case. Condense it to at most \
+{target} characters. Keep names, dates, figures with their units and short exact quotations. Add nothing that is \
+not in the text.
+
+<source_part>
+{part}
+</source_part>"""
+        out = step(f"{budget}:{n}", lambda user=user: call_json(
+            "You condense documents faithfully.", user, SUMMARY_SCHEMA, effort="low", max_tokens=8000))
+        summaries.append(out["summary"])
+    text = "\n\n".join(summaries)
+    notice = ("The source was long and was summarised before writing. Check figures and quotations "
+              "against your original.")
+    if len(text) > budget:
+        text = text[:budget]
+        notice += " The summary was still too long, so its end was left out."
+    return text, [notice]
+
+
 # --------------------------------------------------------------------------- event screening
+
+MAX_SCREEN_WAIT = 60  # seconds
 
 SCREEN_SCHEMA = obj({
     "items": {"type": "array", "items": obj({
@@ -458,47 +584,67 @@ rationale.
 <items>
 {listing}
 </items>"""
-    out = call_json("You are an experienced case-method editor who spots teachable business moments.", user,
-                    SCREEN_SCHEMA, task="screening", model=config.SCREEN_MODEL, effort="low", max_tokens=8000)
+    def ask() -> dict:
+        return call_json("You are an experienced case-method editor who spots teachable business moments.", user,
+                         SCREEN_SCHEMA, task="screening", effort="low", max_tokens=8000)
+
+    try:
+        out = ask()
+    except AIError as e:
+        # A scan sends several batches in a row, so a per-minute limit is worth waiting out once.
+        if e.kind != "rate_limit" or e.retry_after is None or e.retry_after > MAX_SCREEN_WAIT:
+            raise
+        time.sleep(e.retry_after + 1)
+        out = ask()
     return out.get("items", [])
 
 
 # --------------------------------------------------------------------------- event research
 
+MIN_ARTICLE_CHARS = 800
+MIN_RELATED_CHARS = 1500   # of summaries that say more than their headline
+MIN_DOSSIER_CHARS = 1500   # the job treats anything shorter as not yet researched
+MAX_ARTICLE_CHARS = 60_000
+
+
 def research_event(title: str, url: str, summary: str) -> str:
-    """Build a source dossier for a monitored news event using Claude's web search and fetch tools.
+    """Build a source dossier for a monitored news event from the article itself and matching
+    news-feed items. No model is involved, so nothing can be filled in from a model's memory."""
+    from . import ingest, monitor  # monitor imports this module
 
-    News-feed links are often redirects or paywalled, so instead of scraping one page we let
-    Claude read the story and corroborating coverage, and return a factual brief to write from.
-    """
-    import anthropic
-    prompt = f"""Prepare a factual source dossier for a business teaching case about this news event.
-
-Headline: {title}
-Link: {url}
-Feed summary: {summary}
-
-Fetch the article if you can, and search for 2-4 other reputable reports on the same development and the \
-company's recent performance. Then write a dossier of 800-1,500 words: what happened and when, the company and \
-industry background, key figures (with the outlet that reported each), what executives and analysts said, and \
-the open decisions the company faces. Report only what sources say, and list the sources at the end with URLs."""
-    messages = [{"role": "user", "content": prompt}]
-    tools = [{"type": "web_search_20260209", "name": "web_search", "max_uses": 5},
-             {"type": "web_fetch_20260209", "name": "web_fetch", "max_uses": 5}]
+    article = ""
+    if url:
+        try:
+            article = ingest.from_url(url)["text"].strip()[:MAX_ARTICLE_CHARS]
+        except ingest.IngestError as e:
+            log.info("Event article could not be read: %s", e)
     try:
-        for _ in range(4):
-            with client().messages.stream(model=config.MODEL, max_tokens=16000, messages=messages, tools=tools,
-                                          thinking={"type": "adaptive"}, output_config={"effort": "medium"}) as s:
-                msg = s.get_final_message()
-            if msg.stop_reason == "pause_turn":
-                messages = [messages[0], {"role": "assistant", "content": msg.content}]
-                continue
-            break
-    except anthropic.APIError as e:
-        raise AIError(f"Couldn't research this event ({e.__class__.__name__}).")
-    if msg.stop_reason == "refusal":
-        raise AIError("The AI declined to research this event.")
-    text = "\n".join(b.text for b in msg.content if b.type == "text").strip()
-    if len(text) < 300:
-        raise AIError("Not enough public information was found about this event.")
-    return text
+        related = monitor.related_items(title)
+    except Exception as e:
+        log.warning("Related news search failed: %s", e.__class__.__name__)
+        related = []
+
+    reports, substance = [], 0
+    for item in related:
+        head, text = (item.get("title") or "").strip(), (item.get("summary") or "").strip()
+        if text and head.lower() not in text.lower():
+            substance += len(text)
+        elif text.lower().startswith(head.lower()):
+            text = text[len(head):].strip()
+        where = ", ".join(x for x in (item.get("source"), item.get("published")) if x)
+        reports.append(f"- {head}" + (f" ({where})" if where else "") + (f"\n  {text}" if text else "")
+                       + (f"\n  {item['url']}" if item.get("url") else ""))
+
+    thin = AIError("There isn't enough readable information about this event to write a case from. "
+                   "Open the article yourself, then start a new case by pasting its text or uploading a PDF.")
+    if len(article) < MIN_ARTICLE_CHARS and substance < MIN_RELATED_CHARS:
+        raise thin
+    sections = [f"News event: {title}\nLink: {url}", f"Feed summary:\n{summary}" if summary else ""]
+    if article:
+        sections.append(f"Article text:\n{article}")
+    if reports:
+        sections.append("Related news items:\n" + "\n".join(reports))
+    dossier = "\n\n".join(s for s in sections if s)
+    if len(dossier) < MIN_DOSSIER_CHARS:
+        raise thin
+    return dossier

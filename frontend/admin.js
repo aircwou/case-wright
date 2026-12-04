@@ -37,7 +37,11 @@ const checkbox = (id, label, checked) => {
 const table = (headings, rows, empty) => rows.length
   ? h("div", { class: "table-wrap" }, h("table", { class: "list" },
     h("thead", null, h("tr", null, headings.map((t) => h("th", null, t)))),
-    h("tbody", null, rows.map((r) => h("tr", null, r.map((c) => (c instanceof HTMLTableCellElement ? c : h("td", null, c))))))))
+    h("tbody", null, rows.map((r) => h("tr", null, r.map((c, i) => {
+      const td = c instanceof HTMLTableCellElement ? c : h("td", null, c);
+      td.setAttribute("data-label", headings[i]); // shown on phones, where rows are stacked
+      return td;
+    }))))))
   : h("p", { class: "muted" }, empty);
 const wrapCell = (text) => h("td", { class: "wrap" }, text);
 
@@ -133,7 +137,7 @@ function showLogin(message = "") {
   const code = input("code", { inputmode: "numeric", autocomplete: "one-time-code", required: true, maxlength: 7 });
   const problem = h("p", { class: "error", role: "alert" }, message);
   const submit = h("button", { type: "submit", class: "btn big" }, "Sign in");
-  app.replaceChildren(h("form", {
+  const form = h("form", {
     class: "card login",
     onsubmit: async (e) => {
       e.preventDefault();
@@ -150,7 +154,8 @@ function showLogin(message = "") {
   },
     h("h1", null, "Administrator sign-in"),
     field("Email", email), field("Password", password), field("Two-factor code", code, "6 digits from your authenticator app"),
-    problem, h("div", { class: "actions" }, submit, h("a", { href: "/" }, "Back to Casewright"))));
+    problem, h("div", { class: "actions" }, submit, h("a", { href: "/" }, "Back to Casewright")));
+  app.replaceChildren(h("div", { class: "panel-wrap landing" }, h("div", { class: "panel mesh-hero login-panel" }, form)));
   email.focus();
 }
 

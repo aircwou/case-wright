@@ -95,6 +95,10 @@ const OPTS = {
   geography: ["India", "United States", "United Kingdom", "Europe", "Southeast Asia", "Middle East", "Africa", "Latin America", "China", "Global"],
 };
 
+// The page heading, the same on every screen. Callers escape what they pass in.
+const hero = (title, { before = "", sub = "", after = "" } = {}) =>
+  `<header class="page-hero no-print">${before}<h1>${title}</h1>${sub ? `<p>${sub}</p>` : ""}${after}</header>`;
+
 /* ------------------------------------------------------------------ router */
 const routes = [
   [/^#\/login$/, viewLogin, true], [/^#\/register(?:\/([^/]+))?$/, viewRegister, true], [/^#\/s\/(.+)$/, viewShared, true],
@@ -136,7 +140,7 @@ async function router() {
     if (!m) continue;
     if (!isPublic && !state.me) {
       try { state.me = await api("/api/me"); }
-      catch (e) { if (location.hash !== "#/login") app.innerHTML = `<div class="card"><h2>Sorry, that didn't work</h2><p>${esc(e.message)}</p></div>`; return; }
+      catch (e) { if (location.hash !== "#/login") app.innerHTML = `${hero("Sorry, that didn't work")}<div class="card"><p>${esc(e.message)}</p></div>`; return; }
     }
     if (nav !== state.nav) return;
     const locked = !!state.me?.must_change_password;
@@ -149,7 +153,7 @@ async function router() {
     $$("#nav a").forEach((a) => a.classList.toggle("active", h.startsWith(a.getAttribute("href")) && (a.getAttribute("href") !== "#/" || h === "#/" || h === "")));
     $("#nav").classList.remove("open");
     window.scrollTo(0, 0);
-    try { await fn(...m.slice(1)); } catch (e) { app.innerHTML = `<div class="card"><h2>Sorry, that didn't work</h2><p>${esc(e.message)}</p><a class="btn" href="#/">Go home</a></div>`; }
+    try { await fn(...m.slice(1)); } catch (e) { app.innerHTML = `${hero("Sorry, that didn't work")}<div class="card"><p>${esc(e.message)}</p><a class="btn" href="#/">Go home</a></div>`; }
     app.focus({ preventScroll: true });
     return;
   }
@@ -180,10 +184,11 @@ async function updateUnread() {
 
 /* ------------------------------------------------------------------ auth */
 function authShell(form) {
-  return `<div class="auth-wrap">
+  return `<div class="panel-wrap landing"><div class="panel mesh-hero auth-wrap">
     <div>
-      <h1>Teaching cases from today's news, in minutes.</h1>
-      <p class="muted" style="font-size:1.15rem">Casewright reads an article, report or your own spoken idea and writes a complete, decision-focused case package for your class.</p>
+      <div class="brand"><span class="logo">C</span> Casewright</div>
+      <h1 class="hero-rise">Teaching cases from today's news, in minutes.</h1>
+      <p class="lead hero-rise d1">Casewright reads an article, report or your own spoken idea and writes a complete, decision-focused case package for your class.</p>
       <ul>
         <li><b>Case narrative</b> with a protagonist and a real dilemma</li>
         <li><b>Stakeholder perspectives</b> and <b>quantitative exhibits</b></li>
@@ -191,14 +196,14 @@ function authShell(form) {
         <li><b>Case ideas</b> found for you every 6 hours and sent by email</li>
       </ul>
     </div>
-    <div class="card">${form}</div></div>`;
+    <div class="card hero-rise d2">${form}</div></div></div>`;
 }
 
 function viewLogin() {
   app.innerHTML = authShell(`<h2>Sign in</h2>
     <form id="f"><div class="field"><label for="em">Email</label><input id="em" type="email" required autocomplete="email"></div>
     <div class="field"><label for="pw">Password</label><input id="pw" type="password" required autocomplete="current-password"></div>
-    <button class="btn big" style="width:100%">Sign in</button></form>
+    <button class="btn big block">Sign in</button></form>
     ${state.status.registration === "closed" ? `<p class="muted" style="margin-top:16px">New accounts are not open. Ask your administrator.</p>` : `<p class="muted" style="margin-top:16px">New here? <a href="#/register">Create an account</a></p>`}`);
   $("#f").onsubmit = async (e) => {
     e.preventDefault(); const b = $("#f button"); busy(b, true, "Signing in…");
@@ -226,7 +231,7 @@ async function viewRegister(code) {
     <div class="field"><label for="in">Institution <span class="hint">(optional)</span></label><input id="in" type="text" maxlength="200"></div>
     <div class="field"><label for="em">Email</label><input id="em" type="email" maxlength="200" required autocomplete="email"></div>
     <div class="field"><label for="pw">Password <span class="hint">(at least 8 characters, not a common one)</span></label><input id="pw" type="password" minlength="8" maxlength="200" required autocomplete="new-password"></div>
-    <button class="btn big" style="width:100%">Create account</button></form>
+    <button class="btn big block">Create account</button></form>
     <p class="muted small" style="margin-top:12px">See the <a href="#/privacy" target="_blank">privacy notice</a> for what is stored and who receives it.</p>
     <p class="muted">Already registered? <a href="#/login">Sign in</a></p>`);
   $("#f").onsubmit = async (e) => {
@@ -247,17 +252,16 @@ async function viewHome() {
   if (nav !== state.nav) return;
   const first = state.me.name.split(" ").filter((w) => !/^(prof|dr|mr|ms|mrs)\.?$/i.test(w))[0] || state.me.name;
   app.innerHTML = `
-    <h1>Hello, ${esc(first)}</h1>
-    <p class="muted">What would you like to do today?</p>
-    <div class="hero">
-      <div class="card"><div class="icon">✍️</div><h2>Write a case from a source</h2>
+    ${hero(`Hello, ${esc(first)}`, { sub: "What would you like to do today?" })}
+    <div class="choices">
+      <div class="card feature"><div class="icon">✍️</div><h2>Write a case from a source</h2>
         <p class="muted">Paste a news link, upload a PDF or Word file, or simply speak about a business situation. Casewright writes the full case package.</p>
         <a class="btn big" href="#/new">Create a new case</a></div>
       <div class="card"><div class="icon">🔔</div><h2>Find case ideas automatically</h2>
         <p class="muted">Tell Casewright the industries and topics you teach. It checks the news every ${state.status.scan_hours || 6} hours and emails you the best case-worthy events.</p>
         <a class="btn big ghost" href="#/monitor">${events.length ? `See ${events.length} new idea${events.length > 1 ? "s" : ""}` : "Set up case ideas"}</a></div>
     </div>
-    <div class="card"><div class="case-head"><h2 style="margin:0">Recent cases</h2><a href="#/cases">View all</a></div>
+    <div class="card"><div class="case-head"><h2>Recent cases</h2><a href="#/cases">View all</a></div>
       ${cases.length ? cases.slice(0, 6).map(caseRow).join("") : `<div class="empty"><p>You haven't created a case yet.</p><a class="btn" href="#/new">Create your first case</a> &nbsp; <a href="#/help/quick-start">Read the 3-minute guide</a></div>`}
     </div>`;
   stopPoll();
@@ -279,7 +283,7 @@ function caseRow(c) {
 
 async function viewCases() {
   const cases = await api("/api/cases");
-  app.innerHTML = `<div class="case-head"><h1>My cases</h1><a class="btn" href="#/new">+ New case</a></div>
+  app.innerHTML = `${hero("My cases", { after: `<a class="btn" href="#/new">+ New case</a>` })}
     <div class="card">${cases.length ? `<input type="text" id="q" placeholder="Search your cases…" style="margin-bottom:10px"><div id="list"></div>` : `<div class="empty"><p>No cases yet.</p><a class="btn" href="#/new">Create your first case</a></div>`}</div>`;
   if (!cases.length) return;
   const draw = () => { const q = $("#q").value.toLowerCase(); $("#list").innerHTML = cases.filter((c) => (c.title + JSON.stringify(c.context)).toLowerCase().includes(q)).map(caseRow).join("") || `<p class="muted">No match.</p>`; };
@@ -302,7 +306,7 @@ async function viewNew() {
 
 function drawSourceStep() {
   const w = state.wizard;
-  app.innerHTML = `<h1>Create a new case</h1>${steps(1)}
+  app.innerHTML = `${hero("Create a new case")}${steps(1)}
     <div class="card">
       <h2>Step 1. What should the case be based on?</h2>
       <p class="muted">Pick one. You can use a news article, a document, your voice, or typed notes.</p>
@@ -383,7 +387,7 @@ function selectField(key, label, hint, value) {
 
 function drawContextStep() {
   const w = state.wizard, s = w.source, a = s.analysis || {}, sc = a.suggested_context || {};
-  app.innerHTML = `<h1>Create a new case</h1>${steps(2)}
+  app.innerHTML = `${hero("Create a new case")}${steps(2)}
     <div class="card">
       <h2>Step 2. Check the teaching context</h2>
       <div class="ai-suggest"><b>We read your source (${s.chars.toLocaleString()} characters).</b> ${esc(a.summary || "")}
@@ -435,7 +439,7 @@ async function viewCase(id) {
 
 function drawProgress(c) {
   const idx = STAGES.indexOf(c.stage);
-  app.innerHTML = `<h1>Writing your case</h1>${steps(3)}
+  app.innerHTML = `${hero("Writing your case")}${steps(3)}
     <div class="card"><h2>${esc(c.title)}</h2>
       <p class="muted">This takes about 3 to 8 minutes, longer if an AI service is busy. You can close this page; we'll put a message in your Inbox${state.status.email ? " and email you" : ""} when it's ready.</p>
       ${c.notice ? `<div class="case-notice" role="status">${esc(localTimes(c.notice))}</div>` : ""}
@@ -459,7 +463,7 @@ function pollProgress(c, nav) {
 }
 
 function drawFailed(c) {
-  app.innerHTML = `<div class="card"><h1>We couldn't finish this case</h1><p><b>${esc(c.error || "Unknown problem.")}</b></p>
+  app.innerHTML = `${hero("We couldn't finish this case")}<div class="card"><p><b>${esc(c.error || "Unknown problem.")}</b></p>
     ${c.notice ? `<div class="case-notice">${esc(localTimes(c.notice))}</div>` : ""}
     <p class="muted">Your source is saved. You can try again, or start a new case with a different source.</p>
     ${aiNotice()}
@@ -478,18 +482,18 @@ function drawCase(c, tab = "case") {
   const p = c.package;
   state.case = c; state.pkg = p; state.editing = false;
   app.innerHTML = `
-    <div class="case-head no-print">
-      <div><a href="#/cases" class="small">← My cases</a><h1 style="margin-top:6px">${esc(c.title)}</h1>
+    <header class="page-hero no-print">
+      <a href="#/cases" class="crumb">← My cases</a><h1>${esc(c.title)}</h1>
         <div class="chips">${Object.entries(c.context).filter(([k, v]) => v && ["industry", "function", "role", "maturity", "geography", "audience"].includes(k)).map(([, v]) => `<span class="chip">${esc(v)}</span>`).join("")}
-        ${p.demo ? `<span class="chip" style="background:var(--warn-soft)">Sample (demo mode)</span>` : ""}</div></div>
+        ${p.demo ? `<span class="chip sample">Sample (demo mode)</span>` : ""}</div>
       <div class="toolbar">
         <button class="btn ghost small" id="edit">✏️ Edit</button>
         <button class="btn ghost small" id="share">🔗 Share with students</button>
         <button class="btn ghost small" id="dl">⬇️ Download</button>
-        <button class="btn ghost small" id="more">⋯</button>
+        <button class="btn ghost small" id="more" aria-label="History and more">⋯</button>
       </div>
-    </div>
-    <div id="editbar" class="card no-print" hidden style="background:#fffbea;border-color:#f3d675;padding:14px 18px">
+    </header>
+    <div id="editbar" class="card editbar no-print" hidden>
       <b>Editing.</b> Click any highlighted text to change it. <div class="actions" style="margin-top:8px"><button class="btn ok small" id="save">Save changes</button><button class="btn ghost small" id="cancel">Cancel</button></div></div>
     ${(p.notices || []).length ? `<div class="case-notice no-print"><b>Please note:</b><ul>${p.notices.map((n) => `<li>${esc(n)}</li>`).join("")}</ul></div>` : ""}
     <p class="small muted no-print">This is an AI-written draft. Check facts, figures and quotes before you teach or share it.</p>
@@ -539,12 +543,12 @@ function drawPane(tab) {
   const pane = $("#pane");
   if (tab === "case") {
     pane.innerHTML = aiBox("narrative", "e.g. Make the opening more dramatic, or add more detail about competitors") + `<div class="doc">
-      ${ed("blueprint.title", bp.title, "h1")}${bp.subtitle ? ed("blueprint.subtitle", bp.subtitle, "p", "subtitle") : ""}
+      ${ed("blueprint.title", bp.title, "h2", "doc-title")}${bp.subtitle ? ed("blueprint.subtitle", bp.subtitle, "p", "subtitle") : ""}
       <div class="disclaimer">Prepared by ${esc(state.me.name)}${state.me.institution ? ", " + esc(state.me.institution) : ""}. This case was developed solely as the basis for class discussion. It is not intended to serve as an endorsement, source of primary data, or illustration of effective or ineffective management.</div>
       ${ed("narrative.opening", n.opening)}
       ${(n.sections || []).map((s, i) => `${ed(`narrative.sections.${i}.heading`, s.heading, "h2")}${ed(`narrative.sections.${i}.body`, s.body)}`).join("")}
       <h2>The Decision</h2>${ed("narrative.closing", n.closing)}
-      <details class="no-print" style="margin-top:28px;font-family:var(--sans)"><summary>Case design (blueprint): dilemma, options and objectives</summary>
+      <details class="no-print"><summary>Case design (blueprint): dilemma, options and objectives</summary>
         <p><b>Protagonist:</b> ${esc(bp.protagonist?.name)}, ${esc(bp.protagonist?.title)}. <span class="muted">${esc(bp.protagonist?.background)}</span></p>
         <p><b>Decision question:</b> ${ed("blueprint.decision_question", bp.decision_question, "span")}</p>
         <p><b>Central dilemma:</b> ${ed("blueprint.central_dilemma", bp.central_dilemma, "span")}</p>
@@ -560,7 +564,7 @@ function drawPane(tab) {
       ${e.note ? `<div class="ex-note">Note: ${ed(`exhibits.exhibits.${i}.note`, e.note, "span")}</div>` : ""}
       <div class="ex-note">Source: ${ed(`exhibits.exhibits.${i}.source`, e.source, "span")}</div>`).join("") || "<p>No exhibits.</p>"}</div>`;
   } else if (tab === "stakeholders") {
-    pane.innerHTML = aiBox("exhibits", "e.g. Add the perspective of a regulator, or of employees") + `<div class="doc"><h1>Stakeholder perspectives</h1>${(ex.stakeholders || []).map((s, i) => `
+    pane.innerHTML = aiBox("exhibits", "e.g. Add the perspective of a regulator, or of employees") + `<div class="doc"><h2 class="doc-title">Stakeholder perspectives</h2>${(ex.stakeholders || []).map((s, i) => `
       <div class="stake">${ed(`exhibits.stakeholders.${i}.name`, s.name, "h3")}<div class="muted">${ed(`exhibits.stakeholders.${i}.role`, s.role, "span")} · Influence: ${ed(`exhibits.stakeholders.${i}.influence`, s.influence, "span")}</div>
       <p><b>Interests:</b> ${ed(`exhibits.stakeholders.${i}.interests`, s.interests, "span")}</p>
       <p><b>Likely position:</b> ${ed(`exhibits.stakeholders.${i}.position`, s.position, "span")}</p>
@@ -569,7 +573,7 @@ function drawPane(tab) {
     const total = (tn.session_plan || []).reduce((a, s) => a + (Number(s.minutes) || 0), 0);
     pane.innerHTML = aiBox("teaching_note", "e.g. Make it a 60-minute session, or add a role-play exercise") + `<div class="doc">
       <div class="tn-banner">Teaching note: for instructors only. Students don't see this unless you choose to share it.</div>
-      <h1>Teaching note</h1>
+      <h2 class="doc-title">Teaching note</h2>
       <h2>Synopsis</h2>${ed("teaching_note.synopsis", tn.synopsis)}
       <h2>Audience and positioning</h2>${ed("teaching_note.audience", tn.audience)}
       <h2>Learning objectives</h2>${edLines("teaching_note.learning_objectives", tn.learning_objectives)}
@@ -690,14 +694,16 @@ async function viewShared(token) {
   if (nav !== state.nav) return;
   const n = s.narrative || {}, ex = s.exhibits || {}, tn = s.teaching_note;
   document.title = s.title + " · Casewright";
-  app.innerHTML = `<div class="doc">
-    <h1>${esc(s.blueprint?.title || s.title)}</h1>${s.blueprint?.subtitle ? `<p class="subtitle">${esc(s.blueprint.subtitle)}</p>` : ""}
+  app.innerHTML = `<div class="panel-wrap landing"><header class="page-hero">
+    <div class="brand shared-brand no-print"><span class="logo">C</span> Casewright</div>
+    <h1>${esc(s.blueprint?.title || s.title)}</h1>${s.blueprint?.subtitle ? `<p>${esc(s.blueprint.subtitle)}</p>` : ""}</header>
+  <div class="doc">
     <div class="disclaimer">Prepared by ${esc(s.author)}${s.institution ? ", " + esc(s.institution) : ""}. This case was developed solely as the basis for class discussion.</div>
     ${para(n.opening)}${(n.sections || []).map((x) => `<h2>${esc(x.heading)}</h2>${para(x.body)}`).join("")}<h2>The Decision</h2>${para(n.closing)}
     ${(ex.exhibits || []).map((e, i) => `<h2>Exhibit ${i + 1}: ${esc(e.title)}</h2><div class="table-wrap"><table class="ex"><thead><tr>${(e.columns || []).map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${(e.rows || []).map((r) => `<tr>${(e.columns || []).map((_, j) => `<td>${esc(r[j] ?? "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>${e.note ? `<div class="ex-note">Note: ${esc(e.note)}</div>` : ""}<div class="ex-note">Source: ${esc(e.source)}</div>`).join("")}
     ${(ex.stakeholders || []).length ? `<h2>Exhibit ${(ex.exhibits || []).length + 1}: Stakeholder perspectives</h2>${ex.stakeholders.map((x) => `<div class="stake"><h3>${esc(x.name)}</h3><div class="muted">${esc(x.role)}</div><p>${esc(x.interests)}</p><p class="quote">${esc(x.quote)}</p></div>`).join("")}` : ""}
     ${tn ? sharedTeachingNote(tn) : ""}
-  </div><p class="no-print muted small" style="text-align:center;margin-top:16px"><button class="linkbtn" id="printShared">Print or save as PDF</button> · Made with Casewright</p>`;
+  </div><p class="no-print muted small" style="text-align:center;margin-top:16px"><button class="linkbtn" id="printShared">Print or save as PDF</button> · Made with Casewright</p></div>`;
   $("#printShared").onclick = () => window.print();
 }
 
@@ -706,7 +712,7 @@ function sharedTeachingNote(tn) {
   const list = (a, tag = "ul") => ((a || []).length ? `<${tag}>${a.map((x) => `<li>${esc(x)}</li>`).join("")}</${tag}>` : "");
   const section = (title, body) => (body ? `<h2>${title}</h2>${body}` : "");
   const text = (t) => (t ? para(t) : "");
-  return `<h1 style="margin-top:2em">Teaching note</h1>
+  return `<h2 class="doc-title" style="margin-top:2em">Teaching note</h2>
     ${section("Synopsis", text(tn.synopsis))}
     ${section("Audience and positioning", text(tn.audience))}
     ${section("Learning objectives", list(tn.learning_objectives))}
@@ -728,8 +734,7 @@ async function viewMonitor() {
   const [wls, events] = await Promise.all([api("/api/watchlists"), api("/api/events?status=new")]);
   if (nav !== state.nav) return;
   const next = state.status.next_scan ? when(state.status.next_scan) : null;
-  app.innerHTML = `<div class="case-head"><div><h1>Case ideas</h1><p class="muted" style="margin:0">Casewright scans the news every ${state.status.scan_hours} hours for events that would make strong cases${next ? ` (next scan: ${next})` : ""}.</p></div>
-      <button class="btn" id="newW">+ New watchlist</button></div>
+  app.innerHTML = `${hero("Case ideas", { sub: `Casewright scans the news every ${state.status.scan_hours} hours for events that would make strong cases${next ? ` (next scan: ${next})` : ""}.`, after: `<button class="btn" id="newW">+ New watchlist</button>` })}
     <div class="card"><h2>Your watchlists</h2>
       ${wls.length ? wls.map((w) => `<div class="case-item"><div><b>${esc(w.name)}</b> ${w.active ? "" : `<span class="pill">Paused</span>`}
         <div class="chips" style="margin-top:4px">${[...w.industries, ...w.keywords].map((x) => `<span class="chip">${esc(x)}</span>`).join("")}</div>
@@ -737,7 +742,7 @@ async function viewMonitor() {
         <div class="toolbar"><button class="btn small" data-scan="${w.id}">Check now</button><button class="btn ghost small" data-edit="${w.id}">Edit</button></div></div>`).join("")
         : `<div class="empty"><p>No watchlists yet. Create one to start receiving case ideas.</p></div>`}
     </div>
-    <div class="card"><div class="case-head"><h2 style="margin:0">New case ideas (${events.length})</h2><a href="#" id="showDismissed" class="small">Show dismissed</a></div>${aiNotice()}<div id="events"></div></div>`;
+    <div class="card"><div class="case-head"><h2>New case ideas (${events.length})</h2><a href="#" id="showDismissed" class="small">Show dismissed</a></div>${aiNotice()}<div id="events"></div></div>`;
   drawEvents(events);
   $("#newW").onclick = () => watchDialog();
   $$("[data-edit]").forEach((b) => (b.onclick = () => watchDialog(wls.find((w) => w.id === b.dataset.edit))));
@@ -792,7 +797,7 @@ function watchDialog(w) {
 /* ------------------------------------------------------------------ inbox & settings */
 async function viewInbox() {
   const ns = await api("/api/notifications");
-  app.innerHTML = `<div class="case-head"><h1>Inbox</h1>${ns.some((n) => !n.read) ? `<button class="btn ghost small" id="markAll">Mark all as read</button>` : ""}</div>
+  app.innerHTML = `${hero("Inbox", { after: ns.some((n) => !n.read) ? `<button class="btn ghost small" id="markAll">Mark all as read</button>` : "" })}
     <div class="card">${ns.length ? ns.map((n) => `<div class="case-item" style="align-items:flex-start"><div>
       <b>${n.read ? "" : "● "}${esc(n.subject)}</b><div class="small muted">${when(n.created_at)}${n.emailed ? " · also emailed" : ""}</div>
       <p class="small" style="white-space:pre-wrap;margin:6px 0 0">${esc(n.body.slice(0, 600))}</p></div>${String(n.link || "").startsWith("#/") || safeUrl(n.link) ? `<a class="btn ghost small" href="${esc(n.link)}">Open</a>` : ""}</div>`).join("")
@@ -803,21 +808,21 @@ async function viewInbox() {
 
 function viewSettings() {
   const m = state.me, forced = !!m.must_change_password;
-  const profile = `<div class="card" style="max-width:640px">
+  const profile = `<div class="card narrow">
     <div class="field"><label for="sn">Name</label><input type="text" id="sn" maxlength="120" value="${esc(m.name)}"></div>
     <div class="field"><label for="si">Institution</label><input type="text" id="si" maxlength="200" value="${esc(m.institution)}"></div>
     <div class="field"><label>Email</label><input type="text" value="${esc(m.email)}" disabled></div>
     <label style="display:flex;gap:10px;align-items:center;font-weight:500"><input type="checkbox" id="se" ${m.email_alerts ? "checked" : ""}> Email me when cases are ready and when new case ideas are found</label>
     ${state.status.email ? "" : `<p class="small muted" style="margin-top:8px">Note: email isn't set up on this server yet, so messages go to your Inbox only.</p>`}
     <div class="actions"><button class="btn" id="ssave">Save</button></div></div>`;
-  app.innerHTML = `<h1>${forced ? "Choose a new password" : "Settings"}</h1>${forced ? "" : profile}
-    <div class="card" style="max-width:640px"><h2>Change password</h2>
+  app.innerHTML = `${hero(forced ? "Choose a new password" : "Settings")}${forced ? "" : profile}
+    <div class="card narrow"><h2>Change password</h2>
     ${forced ? `<p>You signed in with a temporary password. Choose your own password to continue.</p>` : `<p class="muted">Changing it signs you out on your other devices.</p>`}
     <form id="pwf"><div class="field"><label for="pc">${forced ? "Temporary password" : "Current password"}</label><input type="password" id="pc" maxlength="200" required autocomplete="current-password"></div>
     <div class="field"><label for="pn">New password <span class="hint">(at least 8 characters, not a common one)</span></label><input type="password" id="pn" minlength="8" maxlength="200" required autocomplete="new-password"></div>
     <div class="field"><label for="pr">New password again</label><input type="password" id="pr" minlength="8" maxlength="200" required autocomplete="new-password"></div>
     <button class="btn" id="psave">Change password</button></form></div>
-    ${!forced && m.role === "admin" ? `<div class="card" style="max-width:640px"><h2>Administration</h2><p class="muted">AI providers, users, invitations and limits. You will be asked to sign in again with a two-factor code.</p><a class="btn ghost" href="/admin">Open the admin panel</a></div>` : ""}`;
+    ${!forced && m.role === "admin" ? `<div class="card narrow"><h2>Administration</h2><p class="muted">AI providers, users, invitations and limits. You will be asked to sign in again with a two-factor code.</p><a class="btn ghost" href="/admin">Open the admin panel</a></div>` : ""}`;
   if (!forced) $("#ssave").onclick = async () => {
     await api("/api/me", { method: "PATCH", json: { name: $("#sn").value, institution: $("#si").value, email_alerts: $("#se").checked } });
     state.me = await api("/api/me"); $("#username").textContent = state.me.name; toast("Saved.");
@@ -838,7 +843,7 @@ function viewSettings() {
 /* ------------------------------------------------------------------ privacy */
 function viewPrivacy() {
   const names = state.status.providers || [];
-  app.innerHTML = `<article class="card privacy">${window.PRIVACY || ""}
+  app.innerHTML = `<article class="privacy${state.me ? "" : " panel-wrap landing"}">${window.PRIVACY || ""}
     <h3>AI services in use now</h3><p>${state.status.demo_mode ? "None: the site is in demo mode." : names.length ? names.map(esc).join(", ") : "None set up yet."}</p>
     <p><a href="#/">Back to Casewright</a></p></article>`;
 }
@@ -847,7 +852,7 @@ function viewPrivacy() {
 function viewHelp(section) {
   const H = window.HELP || [];
   const cur = H.find((h) => h.id === section) || H[0];
-  app.innerHTML = `<h1>Help and guide</h1><div class="help"><aside>${H.map((h) => `<a href="#/help/${h.id}" class="${h.id === cur.id ? "on" : ""}">${esc(h.title)}</a>`).join("")}</aside>
+  app.innerHTML = `${hero("Help and guide")}<div class="help"><aside>${H.map((h) => `<a href="#/help/${h.id}" class="${h.id === cur.id ? "on" : ""}">${esc(h.title)}</a>`).join("")}</aside>
     <article class="card">${cur.html}</article></div>`;
 }
 

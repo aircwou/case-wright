@@ -47,6 +47,9 @@ Plain HTML, CSS and JavaScript with no build step. `index.html`, `app.js`, `help
 app; `admin.html`, `admin.js` and `admin.css` are the admin panel. The content security policy allows no inline
 scripts.
 
+The look follows [AIRC-THEME-PROMPT.md](AIRC-THEME-PROMPT.md): tokens and components are in `styles.css`,
+`theme.js` runs the phone navigation, and `fonts.css` serves the fonts in `fonts/` from this site.
+
 ## How a case is written
 
 `routes/cases.py` creates the case → `jobs.py` picks it up → `ai.generate_package` runs the stages → each stage

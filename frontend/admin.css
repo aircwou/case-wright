@@ -1,0 +1,36 @@
+/* Administration page: additions to styles.css. */
+.admin-nav { flex-wrap: wrap; }
+.admin-who { display: flex; align-items: center; gap: 10px; }
+.login { max-width: 420px; margin: 8vh auto 0; }
+input[inputmode=numeric] { letter-spacing: .2em; }
+.head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.head h1 { margin: 0; }
+.stats { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); margin-bottom: 20px; }
+.stat { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+.stat strong { display: block; font-size: 1.6rem; }
+.table-wrap { overflow-x: auto; }
+table.list { width: 100%; border-collapse: collapse; font-size: .9rem; }
+table.list th, table.list td { text-align: left; vertical-align: top; padding: 10px 8px; border-bottom: 1px solid var(--line); }
+table.list th { color: var(--muted); font-weight: 600; }
+table.list td.wrap { overflow-wrap: anywhere; min-width: 160px; }
+.btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.provider h3 { display: inline; margin-right: 8px; }
+.provider dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 12px 0; font-size: .92rem; }
+.provider dt { color: var(--muted); }
+.provider dd { margin: 0; overflow-wrap: anywhere; }
+.order { list-style: none; margin: 0 0 8px; padding: 0; }
+.order li { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.order li span:first-child { flex: 1; overflow-wrap: anywhere; }
+.inline { display: flex; gap: 10px; align-items: center; font-weight: 500; margin-bottom: 10px; }
+.inline input { width: 18px; height: 18px; flex: none; }
+.warn { background: var(--warn-soft); color: #78350f; border-radius: 10px; padding: 10px 14px; margin-bottom: 16px; font-size: .92rem; }
+.error { color: var(--bad); font-weight: 600; }
+.once { display: block; padding: 12px 14px; background: var(--bg); border-radius: 10px; overflow-wrap: anywhere; font-size: 1rem; user-select: all; }
+.admin-dialog { border: 0; border-radius: var(--radius); padding: 28px; width: min(600px, calc(100% - 32px)); max-height: 90vh; box-shadow: var(--shadow); color: var(--ink); }
+.admin-dialog::backdrop { background: rgba(15, 23, 42, .45); }
+.banner[hidden] { display: none; }
+
+@media (max-width: 860px) {
+  .admin-nav { display: flex; flex-direction: row; }
+  .admin-who { margin-left: auto; }
+}

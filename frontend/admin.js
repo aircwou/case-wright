@@ -407,6 +407,7 @@ const LIMITS = {
   limit_scans_per_user_day: "News scans per person",
   limit_scans_global_day: "News scans, everyone together",
   limit_source_reads_per_user_day: "Source reads per person",
+  limit_source_reads_global_day: "Source reads, everyone together",
 };
 
 async function viewSettings() {
@@ -416,7 +417,8 @@ async function viewSettings() {
     el.value = value;
     return el;
   };
-  const registration = select("s-registration", [["invite", "Invitation code needed"], ["domain", "Allowed email domains, or an invitation"], ["open", "Anyone can register"], ["closed", "Closed"]], settings.registration_mode);
+  const registration = select("s-registration", [["invite", "Invitation code needed"], ...(settings.domain_registration_allowed ? [["domain", "Allowed email domains, or an invitation"]] : []), ["open", "Anyone can register"], ["closed", "Closed"]], settings.registration_mode);
+  if (!registration.value) registration.value = "invite";  // a saved "domain" mode the server no longer allows
   const domains = h("textarea", { id: "s-domains", placeholder: "university.edu" });
   domains.value = settings.allowed_email_domains.join("\n");
   const demo = select("s-demo", [["auto", "Automatic (demo only while no AI is set up)"], ["on", "On: sample content, no AI calls"], ["off", "Off"]], settings.demo_mode);

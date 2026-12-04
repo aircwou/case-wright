@@ -670,7 +670,7 @@ function downloadDialog() {
 async function moreDialog() {
   const c = state.case;
   const vs = await api(`/api/cases/${c.id}/versions`);
-  modal(`<h2>History and more</h2><p class="muted">Every save and AI revision is kept. Restore any earlier version.</p>
+  modal(`<h2>History and more</h2><p class="muted">The first draft and the 19 newest versions are kept (fewer if your storage fills up). Restore any of them.</p>
     <div style="max-height:300px;overflow:auto">${vs.map((v, i) => `<div class="case-item"><div><b>${esc(v.note)}</b><div class="small muted">${when(v.created_at)}</div></div>${i ? `<button class="btn ghost small" data-v="${v.id}">Restore</button>` : `<span class="pill ready">Current</span>`}</div>`).join("")}</div>
     <div class="actions"><button class="btn danger small" id="delCase">Delete this case</button><button class="btn ghost" data-close>Close</button></div>`);
   $$("[data-v]").forEach((b) => (b.onclick = async () => { if (!discardEdits("Restoring replaces your unsaved edits. Continue without saving them?")) return; await api(`/api/cases/${c.id}/versions/${b.dataset.v}/restore`, { method: "POST" }); closeModal(); toast("Version restored."); viewCase(c.id); }));

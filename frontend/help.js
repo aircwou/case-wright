@@ -42,7 +42,7 @@ window.HELP = [
     <p>Type what you want in the <b>✨ Improve with AI</b> box above the Case, Exhibits, Stakeholders or Teaching note, then press the button. For example:</p>
     <ul><li>"Make the opening more dramatic."</li><li>"Add a 5-year income statement."</li><li>"Convert all figures to US dollars."</li><li>"Make it a 60-minute session with a role-play."</li></ul>
     <h2>Nothing is lost</h2>
-    <p>Every save and AI revision is kept. Click <b>⋯</b> to see the history and <b>Restore</b> any earlier version.</p>
+    <p>The first draft and the 19 newest versions are kept (fewer if your storage fills up). Click <b>⋯</b> to see the history and <b>Restore</b> any earlier version.</p>
     <h2>Before you teach</h2>
     <p>Open the <b>Quality check</b> tab. It lists anything that needs attention and <b>every illustrative (invented) detail</b>, such as a made-up quote or a filled-in figure. The <b>Source</b> tab shows each figure with the exact words it came from. Please read the full case yourself before using it in class.</p>` },
 

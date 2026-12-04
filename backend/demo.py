@@ -1,7 +1,7 @@
 """Demo mode: realistic sample output without calling the AI service.
 
 Lets a department try every screen of Casewright (and train colleagues) before an
-API key is configured. All content here is illustrative.
+AI provider is configured. All content here is illustrative.
 """
 import re
 import time
@@ -136,10 +136,10 @@ def package(source_text: str, ctx: dict, on_stage=None) -> dict:
         },
         "quality": {
             "overall_score": 0,
-            "checks": [{"name": "Demo mode", "passed": False, "note": "This is sample content. Add an API key to generate real cases from your source."}],
+            "checks": [{"name": "Demo mode", "passed": False, "note": "This is sample content. Ask your administrator to add an AI provider to generate real cases."}],
             "source_fidelity": "Demo mode: the case is a sample and is not based on your source.",
             "illustrative_elements": ["All names, figures and quotes in this demo case."],
-            "suggestions": ["Configure ANTHROPIC_API_KEY to generate a real case."],
+            "suggestions": ["Add an AI provider in the admin panel to generate a real case."],
         },
     }
 
@@ -154,5 +154,5 @@ def screen(items, industries, keywords):
         score = 35 + 12 * sum(t in text for t in terms) + 10 * sum(w in text for w in decision_words)
         out.append({"index": i, "score": min(score, 95), "industry": (industries or ["General"])[0],
                     "dilemma": "What should leadership decide next? (demo scoring)",
-                    "rationale": "Keyword-based demo score; add an API key for AI screening."})
+                    "rationale": "Keyword-based demo score; add an AI provider for AI screening."})
     return out

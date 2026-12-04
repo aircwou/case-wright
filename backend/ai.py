@@ -14,9 +14,11 @@ from __future__ import annotations
 
 import json
 import logging
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Callable
 
-from . import config
+from . import config, provider_store, settings
 
 log = logging.getLogger("casewright.ai")
 
@@ -38,9 +40,38 @@ def client():
     return _client
 
 
-def call_json(system: str, user: str, schema: dict, *, model: str | None = None,
+_attribution: ContextVar[dict | None] = ContextVar("ai_attribution", default=None)
+
+
+@contextmanager
+def attribution(*, user_id: str = "", case_id: str = ""):
+    """Say who the AI calls inside this block are for, so usage can be recorded against them."""
+    token = _attribution.set({"user_id": user_id, "case_id": case_id})
+    try:
+        yield
+    finally:
+        _attribution.reset(token)
+
+
+def attributed_to() -> dict:
+    return _attribution.get() or {"user_id": "", "case_id": ""}
+
+
+def public_info() -> dict:
+    """What /api/status says about the AI: the model label and who receives users' material."""
+    names: list[str] = []
+    if not settings.demo_mode():
+        for task in provider_store.TASKS:
+            names += [p.name for p in provider_store.chain(task) if p.name not in names]
+        if not names and config.has_ai_credentials():
+            names = ["Anthropic"]
+    return {"model": config.MODEL, "providers": names}
+
+
+def call_json(system: str, user: str, schema: dict, *, task: str = "writing", model: str | None = None,
               effort: str = "high", max_tokens: int = 32000) -> dict:
-    """One Claude call that must return JSON matching `schema`."""
+    """One AI call that must return JSON matching `schema`. The pipeline's only route to a model.
+    `task` is "writing" or "screening"; it selects the provider chain (not used yet: Claude only)."""
     import anthropic
     model = model or config.MODEL
     try:
@@ -428,7 +459,7 @@ rationale.
 {listing}
 </items>"""
     out = call_json("You are an experienced case-method editor who spots teachable business moments.", user,
-                    SCREEN_SCHEMA, model=config.SCREEN_MODEL, effort="low", max_tokens=8000)
+                    SCREEN_SCHEMA, task="screening", model=config.SCREEN_MODEL, effort="low", max_tokens=8000)
     return out.get("items", [])
 
 

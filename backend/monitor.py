@@ -13,7 +13,7 @@ from urllib.parse import quote_plus
 import feedparser
 import httpx
 
-from . import ai, config, db, demo, mailer
+from . import ai, config, db, demo, mailer, settings
 
 log = logging.getLogger("casewright.monitor")
 _scan_lock = threading.Lock()
@@ -94,7 +94,7 @@ def scan_watchlist(w: dict) -> list[dict]:
     verdicts = []
     for start in range(0, len(fresh), 20):
         batch = fresh[start:start + 20]
-        if config.demo_mode():
+        if settings.demo_mode():
             v = demo.screen(batch, industries, keywords)
         else:
             v = ai.screen_events(batch, industries, keywords)
@@ -145,11 +145,8 @@ def send_digest(user: dict, w: dict, flagged: list[dict]) -> None:
 def scan_all() -> dict:
     if not _scan_lock.acquire(blocking=False):
         return {"skipped": "scan already running"}
-    log_id = None
     try:
-        with db.tx() as c:
-            cur = c.execute("INSERT INTO scan_log (started_at) VALUES (?)", (db.now(),))
-            log_id = cur.lastrowid
+        log_id = db.insert("INSERT INTO scan_log (started_at) VALUES (?)", (db.now(),))
         seen = flagged = 0
         err = ""
         for w in db.q("SELECT * FROM watchlists WHERE active=1"):
@@ -164,6 +161,17 @@ def scan_all() -> dict:
         return {"flagged": flagged, "error": err}
     finally:
         _scan_lock.release()
+
+
+def scan_running() -> bool:
+    return _scan_lock.locked()
+
+
+def related_items(title: str, limit: int = 8) -> list[dict]:
+    """News items about the same story as `title`, in the shape fetch_items returns.
+    Used to research an event without a paid web-search tool.
+    STUB (owned by the network-safety developer): returns nothing yet."""
+    return []
 
 
 _scheduler = None

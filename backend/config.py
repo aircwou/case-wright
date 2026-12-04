@@ -1,4 +1,8 @@
-"""Central configuration, read from environment variables (and an optional .env file)."""
+"""Central configuration, read from environment variables (and an optional .env file).
+
+Only deployment settings live here. Settings an administrator can change while the app is
+running are in settings.py (database), and AI providers and keys are in provider_store.py.
+"""
 import os
 from pathlib import Path
 
@@ -21,24 +25,54 @@ _load_dotenv()
 
 MODEL = os.getenv("CASEWRIGHT_MODEL", "claude-opus-5-5")
 SCREEN_MODEL = os.getenv("CASEWRIGHT_SCREEN_MODEL", MODEL)
-SECRET = os.getenv("CASEWRIGHT_SECRET", "dev-secret-change-me")
-BASE_URL = os.getenv("CASEWRIGHT_BASE_URL", "http://localhost:8000").rstrip("/")
+DEFAULT_SECRET = "dev-secret-change-me"
+# Values published in this repository; never acceptable in production.
+PUBLIC_SECRETS = {DEFAULT_SECRET, "change-me-to-a-long-random-string"}
+MIN_SECRET_LENGTH = 32
+SECRET = os.getenv("CASEWRIGHT_SECRET") or DEFAULT_SECRET
+# Render sets RENDER_EXTERNAL_URL to the public https address of the service.
+BASE_URL = (os.getenv("CASEWRIGHT_BASE_URL") or os.getenv("RENDER_EXTERNAL_URL")
+            or "http://localhost:8000").rstrip("/")
+# A postgres:// or postgresql:// address. Empty means SQLite at DB_PATH.
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 DB_PATH = os.getenv("CASEWRIGHT_DB", str(ROOT / "data" / "casewright.db"))
 SCAN_HOURS = float(os.getenv("CASEWRIGHT_SCAN_HOURS", "6"))
 UPLOAD_DIR = Path(os.getenv("CASEWRIGHT_UPLOADS", str(ROOT / "data" / "uploads")))
 MAX_UPLOAD_MB = int(os.getenv("CASEWRIGHT_MAX_UPLOAD_MB", "25"))
 
 
+class ConfigError(RuntimeError):
+    """The deployment settings are unsafe or unusable; the app must not start."""
+
+
+def is_production() -> bool:
+    """CASEWRIGHT_ENV decides when set ("production" or anything else). Otherwise the app counts
+    as being in production when its public address is https or it is running on Render."""
+    env = os.getenv("CASEWRIGHT_ENV", "").strip().lower()
+    if env:
+        return env in ("production", "prod")
+    return BASE_URL.lower().startswith("https://") or bool(os.getenv("RENDER"))
+
+
+def check_secret() -> None:
+    """Refuse to run in production with a missing, published or short CASEWRIGHT_SECRET."""
+    if not is_production():
+        return
+    if SECRET in PUBLIC_SECRETS or len(SECRET) < MIN_SECRET_LENGTH:
+        raise ConfigError(
+            f"CASEWRIGHT_SECRET must be set to your own random value of at least {MIN_SECRET_LENGTH} "
+            "characters in production. Generate one with: "
+            "python -c \"import secrets; print(secrets.token_urlsafe(48))\"")
+
+
+def cron_token() -> str:
+    """Shared secret for the external cron endpoint. Empty means the endpoint is off."""
+    return os.getenv("CRON_TOKEN", "").strip()
+
+
 def has_ai_credentials() -> bool:
+    """Anthropic credentials supplied through the environment (the optional paid adapter)."""
     return bool(os.getenv("ANTHROPIC_API_KEY") or os.getenv("ANTHROPIC_AUTH_TOKEN"))
-
-
-def demo_mode() -> bool:
-    """Demo mode returns sample content instead of calling Claude."""
-    flag = os.getenv("CASEWRIGHT_DEMO_MODE")
-    if flag is not None and flag != "":
-        return flag == "1"
-    return not has_ai_credentials()
 
 
 SMTP = {

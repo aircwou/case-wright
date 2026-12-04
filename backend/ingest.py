@@ -2,11 +2,16 @@
 import io
 import ipaddress
 import re
+import secrets
 import socket
+from pathlib import Path
+from typing import BinaryIO
 from urllib.parse import urlparse
 
 import httpx
 from bs4 import BeautifulSoup
+
+from . import config
 
 MAX_CHARS = 120_000  # ~30k tokens; plenty for one news story or report
 
@@ -148,3 +153,36 @@ def from_file(filename: str, data: bytes, save_path: str | None = None) -> str:
             raise IngestError("Audio could not be saved for transcription.")
         return from_audio(save_path)
     raise IngestError("Please upload a PDF, Word (.docx), text (.txt) or audio file.")
+
+
+def read_upload(filename: str, stream: BinaryIO) -> dict:
+    """Read an uploaded file into {"kind", "title", "ref", "text"}."""
+    data = stream.read()
+    if len(data) > config.MAX_UPLOAD_MB * 1024 * 1024:
+        raise IngestError(f"That file is larger than {config.MAX_UPLOAD_MB} MB.")
+    safe = re.sub(r"[^A-Za-z0-9._-]", "_", filename or "upload")
+    path = config.UPLOAD_DIR / f"{secrets.token_hex(6)}_{safe}"
+    path.write_bytes(data)
+    body = from_file(safe, data, str(path))
+    kind = "voice" if any(safe.lower().endswith(e) for e in AUDIO_EXT) else "file"
+    return {"kind": kind, "title": Path(safe).stem.replace("_", " "), "ref": safe, "text": body}
+
+
+def read_source(kind: str, url: str = "", text: str = "", filename: str | None = None,
+                stream: BinaryIO | None = None) -> dict:
+    """Read any kind of source into {"kind", "title", "ref", "text", "chars"}; raises IngestError."""
+    if kind == "url":
+        r = from_url(url)
+        out = {"kind": kind, "title": r["title"], "ref": r["ref"], "text": r["text"]}
+    elif kind in ("text", "voice"):
+        body = text.strip()
+        if len(body) < 200:
+            raise IngestError("Please give a little more detail (at least a few sentences) so we can build a case.")
+        out = {"kind": kind, "title": "", "ref": "Typed or dictated by the professor", "text": body}
+    elif kind == "file":
+        if stream is None:
+            raise IngestError("Please choose a file to upload.")
+        out = read_upload(filename or "", stream)
+    else:
+        raise IngestError("Unknown source type.")
+    return {**out, "chars": len(out["text"])}

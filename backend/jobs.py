@@ -3,7 +3,7 @@ import logging
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 
-from . import ai, config, db, demo, mailer
+from . import ai, config, db, demo, mailer, settings
 
 log = logging.getLogger("casewright.jobs")
 _pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="casegen")
@@ -30,11 +30,11 @@ def run_case(case_id: str) -> None:
         source = case["source_text"] or ""
         if case["source_kind"] == "event" and len(source) < 1500:
             on_stage("research", "Researching the news event", 5)
-            if not config.demo_mode():
+            if not settings.demo_mode():
                 ev = db.loads(case["source_ref"] or "", {}) or {}
                 source = ai.research_event(ev.get("title", case["title"]), ev.get("url", ""), source)
                 _set(case_id, source_text=source)
-        if config.demo_mode():
+        if settings.demo_mode():
             pkg = demo.package(source, ctx, on_stage)
         else:
             pkg = ai.generate_package(source, ctx, on_stage, analysis=analysis)

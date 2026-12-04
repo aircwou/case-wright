@@ -6,27 +6,31 @@ and emails a digest. The professor clicks "Draft as case" to start Method 1 with
 the article as the source.
 """
 import html
+import io
 import logging
+import re
 import threading
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlsplit
 
 import feedparser
-import httpx
+from bs4 import BeautifulSoup
 
-from . import ai, config, db, demo, mailer, settings
+from . import ai, config, db, demo, fetch, mailer, settings
 
 log = logging.getLogger("casewright.monitor")
 _scan_lock = threading.Lock()
 
 MAX_ITEMS_PER_WATCHLIST = 40
+MAX_FEED_BYTES = 5_000_000
+MAX_LINK = 2000  # PostgreSQL cannot index much longer values
 
 
-def google_news_feed(query: str, region: str = "") -> str:
+def google_news_feed(query: str, region: str = "", recent: bool = True) -> str:
     region = (region or "").lower()
     loc = {"india": ("en-IN", "IN"), "united states": ("en-US", "US"), "usa": ("en-US", "US"),
            "united kingdom": ("en-GB", "GB"), "uk": ("en-GB", "GB"), "singapore": ("en-SG", "SG"),
            "australia": ("en-AU", "AU"), "canada": ("en-CA", "CA")}.get(region, ("en", "US"))
-    return (f"https://news.google.com/rss/search?q={quote_plus(query + ' when:2d')}"
+    return (f"https://news.google.com/rss/search?q={quote_plus(query + (' when:2d' if recent else ''))}"
             f"&hl={loc[0]}&gl={loc[1]}&ceid={loc[1]}:{loc[0].split('-')[0]}")
 
 
@@ -49,32 +53,46 @@ class FeedError(Exception):
     pass
 
 
+def _web_link(link) -> bool:
+    """Only ordinary web links are stored: they are shown to users as clickable."""
+    if not isinstance(link, str) or len(link.encode("utf-8", errors="replace")) > MAX_LINK:
+        return False
+    if any(ch <= " " or ch == "\x7f" for ch in link):
+        return False
+    try:
+        p = urlsplit(link)
+        return p.scheme.lower() in ("http", "https") and bool(p.hostname)
+    except ValueError:
+        return False
+
+
 def fetch_items(urls: list[str]) -> list[dict]:
     seen, items, failures = set(), [], 0
     for u in urls:
         try:
-            r = httpx.get(u, headers={"User-Agent": "Mozilla/5.0 (compatible; CasewrightMonitor/1.0)"},
-                          follow_redirects=True, timeout=20)
-            r.raise_for_status()
-            f = feedparser.parse(r.content)
+            r = fetch.safe_fetch(u, headers={"User-Agent": "Mozilla/5.0 (compatible; CasewrightMonitor/1.0)"},
+                                 timeout=20, max_bytes=MAX_FEED_BYTES)
+            if r.status >= 400:
+                raise fetch.FetchError(f"error {r.status}")
+            # A stream, never bytes or text: feedparser would treat those as a file name or address.
+            f = feedparser.parse(io.BytesIO(r.content))
         except Exception as e:
             log.warning("Feed failed %s: %s", u, e)
             failures += 1
             continue
         for e in f.entries[:25]:
-            link = e.get("link")
-            title = html.unescape(e.get("title", "")).strip()
-            if not link or not title or link in seen:
+            link = (e.get("link") or "").strip()
+            title = html.unescape(e.get("title", "")).strip()[:500]
+            if not title or not _web_link(link) or link in seen:
                 continue
             seen.add(link)
             src = ""
             if e.get("source"):
                 src = e["source"].get("title", "")
-            summary = html.unescape(e.get("summary", ""))
-            from bs4 import BeautifulSoup
+            summary = html.unescape(e.get("summary", ""))[:20_000]
             summary = BeautifulSoup(summary, "html.parser").get_text(" ", strip=True)
-            items.append({"url": link, "title": title, "summary": summary[:800], "source": src,
-                          "published": e.get("published", "")})
+            items.append({"url": link, "title": title, "summary": summary[:800], "source": src[:200],
+                          "published": e.get("published", "")[:100]})
     if urls and failures == len(urls):
         raise FeedError("Casewright couldn't reach the news feeds. Please check the server's internet access and try again later.")
     return items
@@ -151,7 +169,8 @@ def scan_all() -> dict:
         err = ""
         for w in db.q("SELECT * FROM watchlists WHERE active=1"):
             try:
-                f = scan_watchlist(w)
+                with ai.attribution(user_id=w["user_id"]):
+                    f = scan_watchlist(w)
                 flagged += len(f)
             except Exception as e:
                 log.exception("Watchlist %s failed", w["id"])
@@ -167,11 +186,28 @@ def scan_running() -> bool:
     return _scan_lock.locked()
 
 
+_STOPWORDS = frozenset("a an and are as at be by for from has have in into is it its new of on or over says "
+                       "that the their to after will with".split())
+
+
+def _story_words(title: str) -> set[str]:
+    return {w for w in re.findall(r"\w+", title.lower()) if len(w) > 1 and w not in _STOPWORDS}
+
+
 def related_items(title: str, limit: int = 8) -> list[dict]:
     """News items about the same story as `title`, in the shape fetch_items returns.
-    Used to research an event without a paid web-search tool.
-    STUB (owned by the network-safety developer): returns nothing yet."""
-    return []
+    Used to research an event without a paid web-search tool. Returns [] if none can be found."""
+    headline = re.sub(r"\s+[-|\u2013\u2014]\s+[^-|\u2013\u2014]{1,60}$", "", (title or "").strip())  # " - Publisher"
+    words = _story_words(headline)
+    if not words or limit <= 0:
+        return []
+    query = " ".join([w for w in re.findall(r"\w+", headline) if w.lower() in words][:8])
+    try:
+        found = fetch_items([google_news_feed(query, recent=False)])
+    except FeedError:
+        return []
+    need = min(2, len(words))
+    return [i for i in found if len(words & _story_words(f"{i['title']} {i['summary']}")) >= need][:limit]
 
 
 _scheduler = None

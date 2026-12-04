@@ -151,7 +151,7 @@ def test_demo_mode_precedence(monkeypatch):
     settings.update({"demo_mode": "auto"})
     monkeypatch.delenv("CASEWRIGHT_DEMO_MODE")
     assert settings.demo_mode()
-    p = provider_store.create_provider({"kind": "openrouter", "api_key": KEY, "writing_priority": 0})
+    p = provider_store.create_provider({"kind": "openrouter", "api_key": KEY, "writing_priority": 0, "model_writing": "m"})
     assert not settings.demo_mode()
     provider_store.delete_provider(p["id"])
 

@@ -73,7 +73,7 @@ def _chain(task: str) -> list[provider_store.ProviderConfig]:
         found = provider_store.chain("screening") or writing()
     else:
         found = writing()
-    if not found and config.has_ai_credentials() and not any(map(provider_store.chain, provider_store.TASKS)):
+    if not found and config.has_ai_credentials() and not provider_store.has_usable("writing"):
         found = [_env_provider(task)]
     return found
 

@@ -199,7 +199,9 @@ def _usable_rows(task: str) -> list[dict]:
 
 
 def has_usable(task: str = "writing") -> bool:
-    return bool(_usable_rows(task))
+    """Whether some provider can really do the task: it needs a model, and Groq never writes cases."""
+    return any((r["kind"] == "anthropic" or r[f"model_{task}"] or r["model_writing"])
+               and not (task == "writing" and r["kind"] == "groq") for r in _usable_rows(task))
 
 
 def chain(task: str) -> list[ProviderConfig]:

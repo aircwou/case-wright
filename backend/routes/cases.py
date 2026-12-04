@@ -81,7 +81,9 @@ def save_case(cid: str, body: limits.SaveIn, user=Depends(auth.current_user)):
     if c["status"] != "ready":
         raise HTTPException(400, "This case is still being written.")
     pj = db.dumps(body.package)
-    title = body.title or body.package.get("blueprint", {}).get("title") or c["title"]
+    blueprint = body.package.get("blueprint")
+    title = body.title or (blueprint.get("title") if isinstance(blueprint, dict) else "") or c["title"]
+    title = str(title)[:200]
     db.ex("UPDATE cases SET package_json=?, title=?, updated_at=? WHERE id=?", (pj, title, db.now(), cid))
     db.ex("INSERT INTO case_versions (case_id,package_json,note,created_at) VALUES (?,?,?,?)",
           (cid, pj, body.note[:200], db.now()))

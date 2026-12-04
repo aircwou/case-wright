@@ -21,6 +21,8 @@ os.environ.update({
     "ANTHROPIC_API_KEY": "",
     "ANTHROPIC_AUTH_TOKEN": "",
     "SMTP_HOST": "",
+    "RESEND_API_KEY": "",
+    "EMAIL_FROM": "",
     "CRON_TOKEN": "",
 })
 

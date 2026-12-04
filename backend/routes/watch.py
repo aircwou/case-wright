@@ -64,13 +64,14 @@ def scan_now(wid: str, user=Depends(auth.current_user)):
     w = db.q1("SELECT * FROM watchlists WHERE id=? AND user_id=?", (wid, user["id"]))
     if not w:
         raise HTTPException(404, "Watchlist not found.")
-    with security.quota("scan", user["id"]):
-        pass
-    try:
-        with ai.attribution(user_id=user["id"]):
-            flagged = monitor.scan_watchlist(w)
-    except monitor.FeedError as e:
-        raise HTTPException(502, str(e))
+    with security.slow_slot("read", user["id"]):
+        with security.quota("scan", user["id"]):
+            pass
+        try:
+            with ai.attribution(user_id=user["id"]):
+                flagged = monitor.scan_watchlist(w)
+        except monitor.FeedError as e:
+            raise HTTPException(502, str(e))
     return {"flagged": len(flagged)}
 
 
@@ -98,12 +99,13 @@ def draft_from_event(eid: str, body: limits.DraftIn, user=Depends(auth.current_u
     security.check_quota("case", user["id"])  # refuse before fetching anything
     text = f"{e['title']}\n\n{e['summary'] or ''}\n\nSuggested dilemma: {e['dilemma'] or ''}"
     kind, ref = "event", db.dumps({"title": e["title"], "url": e["url"]})
-    try:
-        r = ingest.from_url(e["url"])
-        if len(r["text"]) > 1500:
-            text, kind, ref = r["text"], "url", r["ref"]
-    except ingest.IngestError:
-        pass  # the job will research the event with web search instead
+    with security.slow_slot("read", user["id"]):
+        try:
+            r = ingest.from_url(e["url"])
+            if len(r["text"]) > 1500:
+                text, kind, ref = r["text"], "url", r["ref"]
+        except ingest.IngestError:
+            pass  # the job will research the event with web search instead
     ctx = {"industry": e["industry"] or ""}
     ctx.update({k: v for k, v in body.context.items() if v})
     cid = db.new_id()

@@ -70,8 +70,11 @@ class OpenAICompatAdapter(Adapter):
     def _post(self, url: str, body: dict) -> tuple[int, httpx.Headers, object]:
         name = self.cfg.name
         deadline = time.monotonic() + TOTAL_TIMEOUT
+        via = transport
+        if via is None and self.cfg.kind == "custom":
+            via = fetch.GuardedTransport(TOTAL_TIMEOUT)
         try:
-            with httpx.Client(transport=transport, follow_redirects=False,
+            with httpx.Client(transport=via, follow_redirects=False,
                               timeout=httpx.Timeout(READ_TIMEOUT, connect=15.0)) as client:
                 with client.stream("POST", url, json=body,
                                    headers={"Authorization": f"Bearer {self.cfg.api_key}"}) as r:
@@ -83,6 +86,8 @@ class OpenAICompatAdapter(Adapter):
                         if time.monotonic() > deadline:
                             raise ProviderError("unavailable", f"{name} took too long to answer.")
                     status, headers = r.status_code, r.headers
+        except fetch.FetchError as e:
+            raise ProviderError("config", f"{name}: {e}")
         except httpx.HTTPError as e:
             raise ProviderError("unavailable", f"Couldn't reach {name} ({e.__class__.__name__}).")
         except httpx.InvalidURL:

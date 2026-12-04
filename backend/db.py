@@ -62,13 +62,25 @@ def to_postgres(sql: str, has_args: bool) -> str:
     return "".join(parts)
 
 
+def _storable(value: str, pg: bool) -> str:
+    """Replace what a database cannot hold with U+FFFD. Nothing is removed: removing characters would
+    let a changed value find the same row as the original (rate limits are keyed on what was sent)."""
+    if pg and "\x00" in value:
+        value = value.replace("\x00", "\ufffd")  # PostgreSQL text cannot hold NUL
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:  # a lone surrogate, which neither database can store
+        value = value.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+    return value
+
+
 def _args(args, pg: bool) -> tuple:
     out = []
     for a in args:
         if isinstance(a, bool):
             a = int(a)  # flags are INTEGER columns on both databases
-        elif pg and isinstance(a, str) and "\x00" in a:
-            a = a.replace("\x00", "")  # PostgreSQL text cannot hold NUL
+        elif isinstance(a, str):
+            a = _storable(a, pg)
         out.append(a)
     return tuple(out)
 

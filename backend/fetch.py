@@ -157,6 +157,18 @@ class _GuardedBackend(httpcore.SyncBackend):
         raise FetchError(_PRIVATE)
 
 
+class GuardedTransport(httpx.HTTPTransport):
+    """For httpx requests to an address someone typed in (a custom AI service): the address check is
+    made when connecting, and the connection goes to the address that was checked, so the name cannot
+    resolve differently in between. Environment proxies are not used. Raises FetchError when refused."""
+
+    def __init__(self, seconds: float):
+        super().__init__(trust_env=False)
+        self._pool = httpcore.ConnectionPool(ssl_context=httpx.create_ssl_context(trust_env=False),
+                                             network_backend=_GuardedBackend(_Deadline(seconds)),
+                                             max_keepalive_connections=0)
+
+
 def _read_body(chunks, content_encoding: str, max_bytes: int) -> bytes:
     """Collect the body, decompressing gzip/deflate without ever expanding past max_bytes."""
     enc = content_encoding.strip().lower()

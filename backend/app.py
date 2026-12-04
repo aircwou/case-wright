@@ -3,6 +3,7 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -54,6 +55,24 @@ async def _secret_err(_, e):
     return JSONResponse({"detail": str(e)}, status_code=500)
 
 
+def _printable(value):
+    """Text that can always be sent back (a lone surrogate cannot be encoded)."""
+    return value.encode("utf-8", "replace").decode() if isinstance(value, str) else value
+
+
+@app.exception_handler(RequestValidationError)
+async def _invalid(_, e):
+    # Where and what, but never the input itself: it may hold a password, or text that cannot be encoded.
+    return JSONResponse({"detail": [{"type": err.get("type", ""), "loc": [_printable(x) for x in err.get("loc", ())],
+                                     "msg": _printable(str(err.get("msg", "")))[:300]}
+                                    for err in e.errors()[:20]]}, status_code=422)
+
+
+@app.exception_handler(UnicodeEncodeError)
+async def _unencodable(_, e):
+    return JSONResponse({"detail": "The text contains characters that can't be used."}, status_code=400)
+
+
 for module in (accounts, cases, watch, admin, cron):
     app.include_router(module.router)
 
@@ -69,5 +88,5 @@ def index():
 
 
 @app.get("/health")
-def health():
+async def health():  # async on purpose: it must answer even when every worker thread is busy
     return {"ok": True}

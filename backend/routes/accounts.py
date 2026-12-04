@@ -22,6 +22,9 @@ CANNOT_REGISTER = ("We couldn't create an account with these details. Check your
                    "or sign in if you already have an account.")
 
 
+ACCOUNT_FAILURES = 100  # failed sign-ins per account in 15 minutes, over all addresses
+
+
 class RegisterIn(BaseModel):
     name: limits.NameStr
     email: limits.EmailStr
@@ -42,7 +45,7 @@ class PasswordIn(BaseModel):
 
 def _set_cookie(resp: Response, token: str):
     resp.set_cookie("cw_session", token, httponly=True, samesite="lax", max_age=auth.SESSION_DAYS * 86400,
-                    secure=config.BASE_URL.startswith("https"))
+                    secure=config.secure_cookies())
 
 
 def _check_new_password(password: str, email: str) -> None:
@@ -54,13 +57,14 @@ def _check_new_password(password: str, email: str) -> None:
 
 @router.post("/api/auth/register")
 def register(body: RegisterIn, request: Request, resp: Response):
-    email = body.email.strip().lower()
-    security.rate_limit(f"register:ip:{security.client_ip(request)}", 10, 3600)
-    security.rate_limit(f"register:email:{email[:200]}", 5, 3600)
+    email = auth.normalise_email(body.email)  # "" if it holds control characters
+    security.rate_limit(f"register:ip:{security.ip_key(request)}", 10, 3600)
+    if email:
+        security.rate_limit(f"register:email:{email}", 5, 3600)
     mode = settings.get("registration_mode")
     if mode == "closed":
         raise HTTPException(403, "Registration is closed. Please ask the administrator for access.")
-    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email) or not email.isprintable():
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
         raise HTTPException(400, "Please enter a valid email address.")
     if not body.name.strip():
         raise HTTPException(400, "Please enter your name.")
@@ -92,14 +96,24 @@ def register(body: RegisterIn, request: Request, resp: Response):
 
 @router.post("/api/auth/login")
 def login(body: LoginIn, request: Request, resp: Response):
-    ip, email = security.client_ip(request), body.email.strip().lower()[:200]
+    ip, email = security.ip_key(request), auth.normalise_email(body.email)
+    wrong = HTTPException(400, "Email or password is not correct.")
     # Narrowest limit before the account-wide one, so one address can't use up the account's allowance.
     security.rate_limit(f"login:ip:{ip}", 40, 900)
+    if not email:
+        raise wrong
     security.rate_limit(f"login:pair:{ip}:{email}", 8, 900)
-    security.rate_limit(f"login:email:{email}", 30, 900)
-    u = auth.check_credentials(body.email, body.password)
+    # The account-wide limit counts failures only, is high, and does not apply to an address that signed
+    # in to this account lately: strangers must not be able to keep the owner out.
+    ticket = None
+    if not security.recent_signin(email, ip):
+        ticket = security.rate_limit(f"login:email:{email}", ACCOUNT_FAILURES, 900)
+    u = auth.check_credentials(email, body.password)
     if not u:
-        raise HTTPException(400, "Email or password is not correct.")
+        raise wrong
+    if ticket is not None:
+        security.rate_refund(f"login:email:{email}", ticket)
+    security.remember_signin(email, ip)
     db.ex("UPDATE users SET last_login_at=? WHERE id=?", (db.now(), u["id"]))
     _set_cookie(resp, auth.create_session(u["id"]))
     return {"ok": True, "must_change_password": bool(u["must_change_password"])}
@@ -119,7 +133,7 @@ def logout(resp: Response, cw_session: str | None = Cookie(default=None),
 def change_password(body: PasswordIn, request: Request, user=Depends(auth.current_user),
                     cw_session: str | None = Cookie(default=None),
                     authorization: str | None = Header(default=None)):
-    security.rate_limit(f"password:ip:{security.client_ip(request)}", 30, 900)
+    security.rate_limit(f"password:ip:{security.ip_key(request)}", 30, 900)
     security.rate_limit(f"password:user:{user['id']}", 10, 900)
     row = db.q1("SELECT password_hash FROM users WHERE id=?", (user["id"],))
     if not row or not auth.verify_password(body.current_password, row["password_hash"]):

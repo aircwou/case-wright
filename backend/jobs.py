@@ -31,6 +31,17 @@ class _Gone(Exception):
     """The case was deleted while it was being written."""
 
 
+class _Disabled(Exception):
+    """The owner's account was disabled."""
+
+
+DISABLED_MESSAGE = "This case was stopped because the account was disabled."
+
+
+def _disabled(user_id: str) -> bool:
+    return bool(db.q1("SELECT 1 AS x FROM users WHERE id=? AND disabled=1", (user_id,)))
+
+
 def _set(case_id: str, **fields) -> None:
     fields["updated_at"] = db.now()
     cols = ", ".join(f"{k}=?" for k in fields)
@@ -94,6 +105,9 @@ def run_case(case_id: str) -> None:
     if not case or case["status"] not in ("queued", "running"):
         _waits.pop(case_id, None)
         return
+    if _disabled(case["user_id"]):
+        _fail(case_id, DISABLED_MESSAGE)
+        return
     with ai.attribution(user_id=case["user_id"], case_id=case_id):
         _write(case_id, case)
 
@@ -106,6 +120,8 @@ def _write(case_id: str, case: dict) -> None:
     def on_stage(key, label, pct):
         if not db.q1("SELECT id FROM cases WHERE id=?", (case_id,)):
             raise _Gone
+        if _disabled(case["user_id"]):
+            raise _Disabled
         _set(case_id, stage=label, progress=pct, notice="", retry_at=None)
 
     try:
@@ -138,6 +154,9 @@ def _write(case_id: str, case: dict) -> None:
         db.ex("DELETE FROM case_stages WHERE case_id=?", (case_id,))
         _waits.pop(case_id, None)
         return
+    except _Disabled:
+        _fail(case_id, DISABLED_MESSAGE)  # finished stages are kept for Try again
+        return
     except ai.AIError as e:
         if e.kind in ("rate_limit", "unavailable") and _wait_and_retry(case_id, e):
             return
@@ -149,7 +168,7 @@ def _write(case_id: str, case: dict) -> None:
         return
 
     try:  # the case is saved: a mail problem must not mark it as failed
-        user = db.q1("SELECT * FROM users WHERE id=?", (case["user_id"],))
+        user = db.q1("SELECT * FROM users WHERE id=? AND disabled=0", (case["user_id"],))
         if user:
             mailer.notify(user, f"Your case is ready: {title}",
                           f"Your case \"{title}\" is ready to review.\n\nOpen it: {config.BASE_URL}/#/case/{case_id}",

@@ -23,6 +23,8 @@ NEEDS_REAUTH = {
     ("POST", "/api/admin/providers"), ("PATCH", "/api/admin/providers/{provider_id}"),
     ("DELETE", "/api/admin/providers/{provider_id}"), ("PUT", "/api/admin/providers/order"),
     ("POST", "/api/admin/users/{user_id}/reset-password"),
+    ("PATCH", "/api/admin/users/{user_id}"), ("POST", "/api/admin/users/{user_id}/end-sessions"),
+    ("POST", "/api/admin/invitations"), ("PATCH", "/api/admin/settings"),
 }
 
 
@@ -365,6 +367,7 @@ def test_list_disable_and_end_sessions(admin_client, make_user):
                            "created_at", "last_login_at", "cases"}
 
     token = auth.create_session(uid)
+    reauthed(admin_client)
     assert admin_client.post(f"/api/admin/users/{uid}/end-sessions").json() == {"ok": True}
     assert auth.session_for(token) is None
 
@@ -393,7 +396,8 @@ def test_the_last_enabled_admin_cannot_be_disabled(admin_client, make_user, monk
     db.ex("UPDATE users SET disabled=1 WHERE role='admin'")
     last = make_user("last-admin@uni.edu", role="admin")
     app = admin_client.app
-    app.dependency_overrides[security.require_admin] = lambda: {"id": "gone", "email": "g@uni.edu", "token": "t"}
+    app.dependency_overrides[security.require_admin] = lambda: {"id": "gone", "email": "g@uni.edu", "token": "t",
+                                                                "reauth_at": db.now()}
     try:
         r = admin_client.patch(f"/api/admin/users/{last}", json={"disabled": True})
     finally:
@@ -423,6 +427,7 @@ def test_reset_password(admin_client, make_user):
 # --------------------------------------------------------------------------- invitations, settings
 
 def test_invitations(admin_client):
+    reauthed(admin_client)
     r = admin_client.post("/api/admin/invitations", json={"email": "New@Uni.edu", "note": "spring"})
     assert r.status_code == 200
     inv = r.json()
@@ -440,7 +445,9 @@ def test_invitations(admin_client):
     assert admin_client.delete("/api/admin/invitations/none").status_code == 404
 
 
-def test_settings(admin_client):
+def test_settings(admin_client, monkeypatch):
+    monkeypatch.setenv("CASEWRIGHT_ALLOW_DOMAIN_REGISTRATION", "1")
+    reauthed(admin_client)
     assert admin_client.get("/api/admin/settings").json()["settings"] == settings.all()
     r = admin_client.patch("/api/admin/settings",
                            json={"registration_mode": "domain", "allowed_email_domains": ["Uni.edu"],
@@ -547,10 +554,14 @@ def test_cli_creates_resets_and_demotes(monkeypatch, capsys, client):
     assert db.q1("SELECT role, totp_secret FROM users WHERE email=?", (email,)) == {"role": "user", "totp_secret": None}
     assert run_cli(monkeypatch, "reset-totp", "--email", email) == 1
 
-    # Promoting an existing account keeps its password and says so.
+    # Promoting an existing account always asks for a new password: someone else may have registered it.
+    token = auth.create_session(u["id"])
+    new = "Another-long-pass-33"
+    monkeypatch.setattr(admin_cli.getpass, "getpass", lambda prompt="": new)
     assert run_cli(monkeypatch, "create-admin", "--email", email) == 0
-    assert "keeps its current password" in capsys.readouterr().out
-    assert auth.check_credentials(email, PASSWORD)["role"] == "admin"
+    assert "password has been replaced" in capsys.readouterr().out
+    assert auth.check_credentials(email, new)["role"] == "admin"
+    assert not auth.check_credentials(email, PASSWORD) and auth.session_for(token) is None
     assert {"admin.cli.create_admin", "admin.cli.reset_totp", "admin.cli.demote"} <= {
         r["action"] for r in db.q("SELECT action FROM audit_log")}
 

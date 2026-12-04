@@ -8,6 +8,12 @@ from .. import ai, auth, config, db, demo, export, ingest, jobs, limits, securit
 
 router = APIRouter()
 
+# Storage limits, so that saving over and over cannot fill a small database.
+MAX_VERSIONS = 20                  # per case: the first draft and the newest ones
+MAX_STORED_CHARS = 40_000_000      # per user: current packages plus every kept version
+MAX_REFINE_CHARS = 400_000         # a whole package is sent to the AI with each revision
+SAVES_PER_10_MINUTES = 60
+
 
 def _analysis(text: str, hint: dict) -> dict:
     return demo.analysis(text, hint) if settings.demo_mode() else ai.analyze_source(text, hint)
@@ -20,12 +26,14 @@ def read_source(kind: str = Form(...), url: str = Form(""), text: str = Form("")
     """Step 2 + 3: read the source and suggest the teaching context.
 
     A plain function on purpose: reading and analysing block, so they must run in a worker thread."""
-    with security.quota("source_read", user["id"]):
-        pass  # counted before the work, whether or not the reading succeeds
-    with ai.attribution(user_id=user["id"]):
-        result = ingest.read_source(kind, url, text, file.filename if file else None, file.file if file else None)
-        if analyze:
-            result["analysis"] = _analysis(result["text"], {})
+    with security.slow_slot("read", user["id"]):  # refused here costs no quota
+        with security.quota("source_read", user["id"]):
+            pass  # counted before the work, whether or not the reading succeeds
+        with ai.attribution(user_id=user["id"]):
+            result = ingest.read_source(kind, url, text, file.filename if file else None,
+                                        file.file if file else None)
+            if analyze:
+                result["analysis"] = _analysis(result["text"], {})
     return result
 
 
@@ -75,18 +83,52 @@ def get_case(cid: str, user=Depends(auth.current_user)):
     return _case_out(_own_case(cid, user))
 
 
+def _stored_chars(user_id: str) -> int:
+    row = db.q1("""SELECT (SELECT COALESCE(SUM(LENGTH(v.package_json)),0) FROM case_versions v
+                           JOIN cases c ON c.id=v.case_id WHERE c.user_id=?)
+                        + (SELECT COALESCE(SUM(LENGTH(package_json)),0) FROM cases WHERE user_id=?) AS n""",
+                (user_id, user_id))
+    return int(row["n"] or 0)
+
+
+def _store_package(user_id: str, cid: str, pj: str, note: str, title: str | None = None) -> None:
+    """Make `pj` the case's package and keep it as a version. Old versions are dropped to stay within
+    the limits; if even then the user is over, nothing is changed (413)."""
+    with db.tx(lock=f"storage:{user_id}"):
+        db.ex("UPDATE cases SET package_json=?, updated_at=? WHERE id=?", (pj, db.now(), cid))
+        if title is not None:
+            db.ex("UPDATE cases SET title=? WHERE id=?", (title, cid))
+        db.ex("INSERT INTO case_versions (case_id,package_json,note,created_at) VALUES (?,?,?,?)",
+              (cid, pj, note[:200], db.now()))
+        ids = [r["id"] for r in db.q("SELECT id FROM case_versions WHERE case_id=? ORDER BY id DESC", (cid,))]
+        for old in ids[MAX_VERSIONS - 1:-1]:  # keeps the newest ones and the very first
+            db.ex("DELETE FROM case_versions WHERE id=?", (old,))
+        excess = _stored_chars(user_id) - MAX_STORED_CHARS
+        if excess <= 0:
+            return
+        # Then the oldest versions of any of the user's cases, never the newest one of a case.
+        for r in db.q("""SELECT v.id, LENGTH(v.package_json) AS n FROM case_versions v
+                         JOIN cases c ON c.id=v.case_id
+                         WHERE c.user_id=? AND v.id < (SELECT MAX(m.id) FROM case_versions m WHERE m.case_id=v.case_id)
+                         ORDER BY v.id""", (user_id,)):
+            db.ex("DELETE FROM case_versions WHERE id=?", (r["id"],))
+            excess -= r["n"]
+            if excess <= 0:
+                return
+        raise HTTPException(413, "Your saved cases have reached the storage limit. Delete a case you no longer "
+                                 "need, then try again.")
+
+
 @router.put("/api/cases/{cid}")
 def save_case(cid: str, body: limits.SaveIn, user=Depends(auth.current_user)):
     c = _own_case(cid, user)
     if c["status"] != "ready":
         raise HTTPException(400, "This case is still being written.")
+    security.rate_limit(f"save:{user['id']}", SAVES_PER_10_MINUTES, 600)
     pj = db.dumps(body.package)
     blueprint = body.package.get("blueprint")
     title = body.title or (blueprint.get("title") if isinstance(blueprint, dict) else "") or c["title"]
-    title = str(title)[:200]
-    db.ex("UPDATE cases SET package_json=?, title=?, updated_at=? WHERE id=?", (pj, title, db.now(), cid))
-    db.ex("INSERT INTO case_versions (case_id,package_json,note,created_at) VALUES (?,?,?,?)",
-          (cid, pj, body.note[:200], db.now()))
+    _store_package(user["id"], cid, pj, body.note, str(title)[:200])
     return {"ok": True}
 
 
@@ -97,20 +139,19 @@ def refine(cid: str, body: limits.RefineIn, user=Depends(auth.current_user)):
     pkg = db.loads(c["package_json"], {})
     if body.part not in ai.PART_SCHEMAS or body.part not in pkg:
         raise HTTPException(400, "Choose a part of the case to revise.")
-    with security.quota("refine", user["id"]):
-        pass
-    if settings.demo_mode():
-        new = pkg[body.part]
-    else:
-        with ai.attribution(user_id=user["id"], case_id=cid):
-            new = ai.refine_part(body.part, pkg[body.part], body.instruction, pkg)
+    if len(c["package_json"]) > MAX_REFINE_CHARS:
+        raise HTTPException(400, "This case is too large for an AI revision. Shorten it by hand first.")
+    with security.slow_slot("revise", user["id"]):
+        with security.quota("refine", user["id"]):
+            pass
+        if settings.demo_mode():
+            new = pkg[body.part]
+        else:
+            with ai.attribution(user_id=user["id"], case_id=cid):
+                new = ai.refine_part(body.part, pkg[body.part], body.instruction, pkg)
     pkg[body.part] = new
-    if body.part == "blueprint" and new.get("title"):
-        db.ex("UPDATE cases SET title=? WHERE id=?", (new["title"], cid))
-    pj = db.dumps(pkg)
-    db.ex("UPDATE cases SET package_json=?, updated_at=? WHERE id=?", (pj, db.now(), cid))
-    db.ex("INSERT INTO case_versions (case_id,package_json,note,created_at) VALUES (?,?,?,?)",
-          (cid, pj, f"AI revision of {body.part}: {body.instruction[:120]}", db.now()))
+    title = str(new["title"])[:200] if body.part == "blueprint" and new.get("title") else None
+    _store_package(user["id"], cid, db.dumps(pkg), f"AI revision of {body.part}: {body.instruction[:120]}", title)
     return {"part": body.part, "value": new, "demo": settings.demo_mode()}
 
 
@@ -150,9 +191,8 @@ def restore(cid: str, vid: int, user=Depends(auth.current_user)):
     v = db.q1("SELECT * FROM case_versions WHERE id=? AND case_id=?", (vid, cid))
     if not v:
         raise HTTPException(404, "Version not found.")
-    db.ex("UPDATE cases SET package_json=?, updated_at=? WHERE id=?", (v["package_json"], db.now(), cid))
-    db.ex("INSERT INTO case_versions (case_id,package_json,note,created_at) VALUES (?,?,?,?)",
-          (cid, v["package_json"], f"Restored version from {v['note']}"[:200], db.now()))
+    security.rate_limit(f"save:{user['id']}", SAVES_PER_10_MINUTES, 600)
+    _store_package(user["id"], cid, v["package_json"], f"Restored version from {v['note']}")
     return {"ok": True}
 
 
@@ -167,7 +207,8 @@ def share(cid: str, body: limits.ShareIn, user=Depends(auth.current_user)):
 
 @router.get("/api/shared/{token}")
 def shared(token: str):
-    c = db.q1("SELECT * FROM cases WHERE share_token=?", (token,))
+    c = db.q1("""SELECT c.* FROM cases c JOIN users u ON u.id=c.user_id
+                 WHERE c.share_token=? AND u.disabled=0""", (token,))
     if not c or c["status"] != "ready":
         raise HTTPException(404, "This case link is no longer active.")
     pkg = db.loads(c["package_json"], {})

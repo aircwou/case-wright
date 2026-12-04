@@ -65,6 +65,17 @@ def check_secret() -> None:
             "python -c \"import secrets; print(secrets.token_urlsafe(48))\"")
 
 
+def secure_cookies() -> bool:
+    """Session cookies are marked Secure in production, whatever the base address says."""
+    return is_production() or BASE_URL.lower().startswith("https")
+
+
+def domain_registration_allowed() -> bool:
+    """Addresses are not verified, so "domain" registration lets anyone who knows an allowed domain
+    sign up. It works only when the owner switches it on here."""
+    return os.getenv("CASEWRIGHT_ALLOW_DOMAIN_REGISTRATION", "").strip() == "1"
+
+
 def cron_token() -> str:
     """Shared secret for the external cron endpoint. Empty means the endpoint is off."""
     return os.getenv("CRON_TOKEN", "").strip()

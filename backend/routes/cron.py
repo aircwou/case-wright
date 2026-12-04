@@ -26,7 +26,7 @@ def cron_scan(request: Request, x_cron_token: str | None = Header(default=None))
     token = config.cron_token()
     if len(token) < MIN_TOKEN_LENGTH:
         raise HTTPException(404, "Not Found")
-    security.rate_limit(f"cron:{security.client_ip(request)}", 10, 60)
+    security.rate_limit(f"cron:{security.ip_key(request)}", 10, 60)
     if not hmac.compare_digest((x_cron_token or "").encode(), token.encode()):
         raise HTTPException(401, "Not authorised.")
     auth.purge_sessions()

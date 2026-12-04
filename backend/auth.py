@@ -71,9 +71,18 @@ def validate_password(pw: str, email: str = "") -> None:
 _DUMMY_HASH = hash_password(secrets.token_urlsafe(16))
 
 
+def normalise_email(email: str) -> str:
+    """The one form of an address used for limits, lookups and storage: trimmed and lower case.
+    "" for anything that cannot be an address because it holds control or other unprintable
+    characters (or is too long); no account has such an address."""
+    email = (email or "").strip().lower()
+    return email if len(email) <= 200 and email.isprintable() else ""
+
+
 def check_credentials(email: str, password: str) -> dict | None:
     """The user row for a correct email and password on an enabled account, else None."""
-    u = db.q1("SELECT * FROM users WHERE email=?", (email.strip().lower(),))
+    email = normalise_email(email)
+    u = db.q1("SELECT * FROM users WHERE email=?", (email,)) if email else None
     correct = verify_password(password, u["password_hash"] if u else _DUMMY_HASH)
     if not u or not correct or u["disabled"]:
         return None

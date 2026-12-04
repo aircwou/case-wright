@@ -55,7 +55,9 @@ There is no default administrator, and signing up in the browser never creates o
 python -m backend.admin_cli create-admin --email you@university.edu --name "Your Name"
 ```
 
-It creates the account (or promotes an existing one) and shows a two-factor secret **once**. Add it to an
+It creates the account (or promotes an existing one), always asks for a **new password** (also for an existing
+account, because someone else may have registered that address; the account is signed out everywhere), and shows
+a two-factor secret **once**. Add it to an
 authenticator app. Other commands: `reset-totp --email …`, `demote --email …`, `list-admins`.
 
 With Docker: `docker compose exec casewright python -m backend.admin_cli create-admin --email …`
@@ -74,8 +76,21 @@ Then open `/admin`, sign in with email, password and the six-digit code, and:
 1. **Providers:** add each provider with its key and model name, press **Test connection**, and set the order
    for case writing and for news screening. A suggested order is OpenRouter, then Google Gemini; Groq for
    screening only. Changes apply to the next AI call, without a restart.
-2. **Invitations:** create invitation links for your users.
+2. **Invitations:** create invitation links for your users. Every invitation expires.
 3. **Settings:** registration mode and daily usage limits.
+
+The panel asks for your password again before changing providers, settings or users and before creating an
+invitation. Set your own `CASEWRIGHT_SECRET` before saving a provider key: with the development value, keys are
+accepted only when you use the panel directly on the same machine (`localhost`, no proxy).
+
+**Registration and email addresses.** Casewright does **not** verify that a person owns the address they register
+with. Keep registration by invitation. Anyone can register with another person's address, which then receives
+that account's notification emails. The `domain` mode (anyone with an address in an allowed domain, whether it is
+theirs or not) is switched off unless you set `CASEWRIGHT_ALLOW_DOMAIN_REGISTRATION=1`; without it, a saved or
+default `domain` choice behaves as `invite`. `open` lets anyone register.
+
+**Disabling a user** signs them out, stops their scheduled news scans, stops cases being written and switches off
+their student links. Enabling them again restores scans and links; stopped cases need **Try again**.
 
 Before you choose providers, read their data terms. Free services may keep or use what is sent to them.
 [Google's Gemini API terms](https://aistudio.google.com/docs/terms) say not to submit sensitive, confidential
@@ -114,7 +129,8 @@ trial. Running out of compute or transfer pauses the database until the next mon
 7. **Check the client address setting.** `render.yaml` sets `CASEWRIGHT_TRUSTED_PROXY_HOPS=1`. Sign in to the
    admin panel and look at the address in the audit log. It should be your own public IP address. If it is an
    internal or hosting-network address, raise the value by one, redeploy and check again. Do not set it higher
-   than needed.
+   than needed. If it is wrong, all users can share one address, so a few wrong passwords from anyone can block
+   sign-in for everyone. The log warns when the setting and the forwarded headers obviously disagree.
 
 A sleeping service does no work. A case that was being written when it went to sleep continues when the service
 wakes; keeping the progress page open keeps it awake.
@@ -129,7 +145,8 @@ POST https://your-app.onrender.com/api/cron/scan
 X-Cron-Token: <CRON_TOKEN>
 ```
 
-It answers `202` and scans in the background. The endpoint is off unless `CRON_TOKEN` has at least 16 characters.
+It answers `202` and scans in the background. A watchlist gets at most about 3 minutes and one user's
+watchlists about 7 minutes per scan; anything left over is done first next time. The endpoint is off unless `CRON_TOKEN` has at least 16 characters.
 The first request to a sleeping service takes about a minute, so allow a generous timeout.
 
 **GitHub Actions** (add as `.github/workflows/scan.yml`, with repository secrets `CASEWRIGHT_URL` and
@@ -224,6 +241,7 @@ from SQLite to PostgreSQL.
 | `CASEWRIGHT_DB` | `./data/casewright.db` | SQLite file |
 | `CASEWRIGHT_UPLOADS` | `./data/uploads` | Temporary upload folder |
 | `CASEWRIGHT_REGISTRATION` | `invite` | `invite`, `domain`, `open` or `closed`, until an administrator saves a choice |
+| `CASEWRIGHT_ALLOW_DOMAIN_REGISTRATION` | (off) | `1` allows the `domain` mode. Addresses are not verified (section 4) |
 | `CASEWRIGHT_DEMO_MODE` | automatic | `1` sample cases, `0` real AI. Automatic: demo until a provider is set up. The admin setting overrides it |
 | `CASEWRIGHT_TRUSTED_PROXY_HOPS` | `0` | Reverse proxies whose `X-Forwarded-For` entry is trusted |
 | `CRON_TOKEN` | (none) | Enables `/api/cron/scan` (at least 16 characters) |
@@ -236,7 +254,20 @@ from SQLite to PostgreSQL.
 
 Usage limits (rolling 24 hours) are set in the admin panel. Defaults: 5 cases per user and 20 in total,
 2 cases in progress per user, 20 revisions per user and 100 in total, 5 manual scans per user and 30 in total,
-30 source readings per user.
+30 source readings per user and 100 in total.
+
+Fixed limits protect a small server:
+
+* At most 4 source readings and news checks run at once, and 4 AI revisions, one of each per user. Further
+  requests are refused (`429` for the same user, `503` otherwise) instead of queuing.
+* Each case keeps its first draft and its 19 newest versions. A user's cases and versions hold at most about
+  40 million characters; the oldest versions are dropped first. Saves and restores: 60 per 10 minutes.
+* Word files: 5 MB of text markup and 300,000 elements; only the main text is read.
+* Sign-in: 8 attempts per address and account in 15 minutes, 40 per address, and 100 failures per account over
+  all addresses (an address that signed in to that account recently is exempt). The admin panel has no
+  account-wide password limit, so strangers cannot lock an administrator out; wrong two-factor codes after a
+  correct password are limited to 8 per 15 minutes. IPv6 addresses are counted per `/64`. These counters are
+  held in memory and start again when the app restarts or wakes from sleep.
 
 ## 10. Voice recordings
 

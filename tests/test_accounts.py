@@ -114,7 +114,8 @@ def test_invite_mode_and_neutral_errors(client, make_user):
     assert not db.q1("SELECT id FROM users WHERE email='i2@uni.edu'")
 
 
-def test_domain_open_and_closed_modes(client):
+def test_domain_open_and_closed_modes(client, monkeypatch):
+    monkeypatch.setenv("CASEWRIGHT_ALLOW_DOMAIN_REGISTRATION", "1")
     settings.update({"registration_mode": "domain", "allowed_email_domains": ["uni.edu"]})
     assert reg(client, "d1@uni.edu").status_code == 200
     assert reg(client, "d2@evil.com").status_code == 403
@@ -146,8 +147,8 @@ def test_login_is_throttled_per_account_and_address(client, make_user, monkeypat
     # Changing address does not help beyond the account-wide limit.
     monkeypatch.setenv("CASEWRIGHT_TRUSTED_PROXY_HOPS", "1")
     codes = [client.post("/api/auth/login", json=body, headers={"X-Forwarded-For": f"203.0.113.{i}"}).status_code
-             for i in range(30)]
-    assert codes.count(400) == 22 and codes[-1] == 429
+             for i in range(100)]
+    assert codes.count(400) == 92 and codes[-1] == 429
 
 
 def test_registration_is_throttled_per_address(client):

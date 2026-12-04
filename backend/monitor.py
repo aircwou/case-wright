@@ -10,6 +10,8 @@ import io
 import logging
 import re
 import threading
+import time
+from contextlib import contextmanager
 from urllib.parse import quote_plus, urlsplit
 
 import feedparser
@@ -23,6 +25,29 @@ _scan_lock = threading.Lock()
 MAX_ITEMS_PER_WATCHLIST = 40
 MAX_FEED_BYTES = 5_000_000
 MAX_LINK = 2000  # PostgreSQL cannot index much longer values
+FEED_TIMEOUT = 20
+# Time limits, so that slow feeds cannot hold the scan lock and delay everyone else.
+WATCHLIST_SECONDS = 180
+USER_SECONDS = 420  # all of one user's watchlists in a scheduled scan
+
+_budget = threading.local()
+
+
+@contextmanager
+def _time_limit(seconds: float):
+    """Fetching and screening inside this block should stop after `seconds` (or an outer, earlier limit)."""
+    outer = getattr(_budget, "end", None)
+    end = time.monotonic() + seconds
+    _budget.end = end if outer is None else min(end, outer)
+    try:
+        yield
+    finally:
+        _budget.end = outer
+
+
+def _time_left() -> float | None:
+    end = getattr(_budget, "end", None)
+    return None if end is None else end - time.monotonic()
 
 
 def google_news_feed(query: str, region: str = "", recent: bool = True) -> str:
@@ -68,10 +93,17 @@ def _web_link(link) -> bool:
 
 def fetch_items(urls: list[str]) -> list[dict]:
     seen, items, failures = set(), [], 0
-    for u in urls:
+    for n, u in enumerate(urls):
+        left = _time_left()
+        if left is not None and left <= 0:
+            log.warning("Out of time: %s feeds not read", len(urls) - n)
+            failures += len(urls) - n
+            break
         try:
+            # safe_fetch allows three times its timeout for the whole request
             r = fetch.safe_fetch(u, headers={"User-Agent": "Mozilla/5.0 (compatible; CasewrightMonitor/1.0)"},
-                                 timeout=20, max_bytes=MAX_FEED_BYTES)
+                                 timeout=FEED_TIMEOUT if left is None else min(FEED_TIMEOUT, left / 3),
+                                 max_bytes=MAX_FEED_BYTES)
             if r.status >= 400:
                 raise fetch.FetchError(f"error {r.status}")
             # A stream, never bytes or text: feedparser would treat those as a file name or address.
@@ -99,7 +131,12 @@ def fetch_items(urls: list[str]) -> list[dict]:
 
 
 def scan_watchlist(w: dict) -> list[dict]:
-    user = db.q1("SELECT * FROM users WHERE id=?", (w["user_id"],))
+    with _time_limit(WATCHLIST_SECONDS):
+        return _scan_watchlist(w)
+
+
+def _scan_watchlist(w: dict) -> list[dict]:
+    user = db.q1("SELECT * FROM users WHERE id=? AND disabled=0", (w["user_id"],))
     if not user:
         return []
     items = fetch_items(feeds_for(w))
@@ -111,13 +148,17 @@ def scan_watchlist(w: dict) -> list[dict]:
     industries, keywords = db.loads(w["industries"], []), db.loads(w["keywords"], [])
     verdicts = []
     for start in range(0, len(fresh), 20):
+        if start and _time_left() <= 0:
+            break  # the rest stay unseen and are screened next time
         batch = fresh[start:start + 20]
         if settings.demo_mode():
             v = demo.screen(batch, industries, keywords)
         else:
             v = ai.screen_events(batch, industries, keywords)
+        seen_indexes = set()  # a model may repeat an item: only its first verdict counts
         for x in v:
-            if 0 <= x["index"] < len(batch):
+            if 0 <= x["index"] < len(batch) and x["index"] not in seen_indexes:
+                seen_indexes.add(x["index"])
                 verdicts.append((batch[x["index"]], x))
     flagged = []
     with db.tx() as c:
@@ -128,11 +169,12 @@ def scan_watchlist(w: dict) -> list[dict]:
             else:
                 status = "new"
             eid = db.new_id()
-            c.execute("""INSERT OR IGNORE INTO events (id,user_id,watchlist_id,url,title,summary,source,published,score,
+            added = c.execute("""INSERT OR IGNORE INTO events (id,user_id,watchlist_id,url,title,summary,source,published,score,
                          rationale,dilemma,industry,status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                       (eid, w["user_id"], w["id"], item["url"], item["title"], item["summary"], item["source"],
-                       item["published"], int(v["score"]), v["rationale"], v["dilemma"], v["industry"], status, db.now()))
-            if status == "new":
+                       item["published"], int(v["score"]), v["rationale"], v["dilemma"], v["industry"], status,
+                       db.now())).rowcount
+            if status == "new" and added:
                 flagged.append({**item, **v, "id": eid})
         c.execute("UPDATE watchlists SET last_scan=? WHERE id=?", (db.now(), w["id"]))
     if flagged:
@@ -167,14 +209,24 @@ def scan_all() -> dict:
         log_id = db.insert("INSERT INTO scan_log (started_at) VALUES (?)", (db.now(),))
         seen = flagged = 0
         err = ""
-        for w in db.q("SELECT * FROM watchlists WHERE active=1"):
+        spent: dict[str, float] = {}
+        # Longest unscanned first, so that anything left out for lack of time goes first next time.
+        for w in db.q("""SELECT w.* FROM watchlists w JOIN users u ON u.id=w.user_id
+                         WHERE w.active=1 AND u.disabled=0 ORDER BY COALESCE(w.last_scan, 0), w.id"""):
+            left = USER_SECONDS - spent.get(w["user_id"], 0)
+            if left <= 0:
+                log.warning("Watchlist %s left for the next scan: its owner's time is used up", w["id"])
+                continue
+            started = time.monotonic()
             try:
-                with ai.attribution(user_id=w["user_id"]):
+                with _time_limit(left), ai.attribution(user_id=w["user_id"]):
                     f = scan_watchlist(w)
                 flagged += len(f)
             except Exception as e:
                 log.exception("Watchlist %s failed", w["id"])
                 err = str(e)[:300]
+            finally:
+                spent[w["user_id"]] = spent.get(w["user_id"], 0) + time.monotonic() - started
         db.ex("UPDATE scan_log SET finished_at=?, items_flagged=?, error=? WHERE id=?",
               (db.now(), flagged, err, log_id))
         return {"flagged": flagged, "error": err}

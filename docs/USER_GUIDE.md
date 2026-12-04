@@ -27,7 +27,7 @@ There are two ways to get a case:
 ## 2. Getting started (2 minutes)
 
 1. Open Casewright in your web browser (Chrome, Edge, Safari or Firefox). Your administrator will give you the address.
-2. Open the invitation link your administrator sent you, or click **Create an account**. Enter your invitation code if asked, your name, institution (optional), email and a password of at least 8 characters that is not a common one. Registration may be closed or limited to your institution's email addresses.
+2. Open the invitation link your administrator sent you, or click **Create an account**. Enter your invitation code if asked, your name, institution (optional), email and a password of at least 8 characters that is not a common one. Registration is normally by invitation and may be closed.
 3. You arrive on the **Home** page. It has two big buttons:
    * **Create a new case** (Method 1)
    * **Set up case ideas** (Method 2)
@@ -115,8 +115,8 @@ On the Case, Exhibits, Stakeholders and Teaching note tabs there is a box marked
 
 A revision takes 1 to 3 minutes.
 
-### Nothing is ever lost
-Every save and every AI revision is kept. Click **⋯** then pick any earlier version and press **Restore**.
+### Earlier versions
+Every save and AI revision makes a version. Casewright keeps your first draft and the 19 newest versions of each case (fewer if your cases together become very large). Click **⋯** then pick an earlier version and press **Restore**.
 
 ### Check the Quality tab before teaching
 The Quality check lists any problems and, importantly, **every illustrative (invented) detail**. Casewright fills gaps to make a case teachable (for example a quote from the CFO, or a cost figure). These are always labelled. Read them, and change anything you're not comfortable presenting.

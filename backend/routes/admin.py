@@ -68,6 +68,21 @@ class LoginIn(_In):
     code: str = Field(max_length=12)
 
 
+def _second_factor(user: dict, code: str) -> bool:
+    """Check the code of someone who gave the correct password. Wrong codes are limited for the whole
+    account (only someone who knows the password can use that allowance up). Over the limit the answer
+    is the ordinary failure, so it does not confirm the password."""
+    key = f"admin-login:code:{user['id']}"
+    try:
+        ticket = security.rate_limit(key, 8, 15 * 60)
+    except HTTPException:
+        return False
+    if not _check_code(user, code):
+        return False
+    security.rate_refund(key, ticket)
+    return True
+
+
 def _check_code(user: dict, code: str) -> bool:
     """Verify a two-factor code and use it up, so that it works only once."""
     if not user["totp_secret"]:
@@ -85,19 +100,25 @@ def _check_code(user: dict, code: str) -> bool:
 
 @router.post("/api/admin/login")
 def login(body: LoginIn, request: Request, response: Response, cw_admin: str | None = Cookie(default=None)):
-    email = body.email.strip().lower()
-    security.rate_limit(f"admin-login:ip:{security.client_ip(request)}", 20, 15 * 60)
-    security.rate_limit(f"admin-login:email:{email}", 8, 15 * 60)
+    ip, email = security.ip_key(request), auth.normalise_email(body.email)
+    failed = HTTPException(401, "Sign-in failed.")
+    security.rate_limit(f"admin-login:ip:{ip}", 20, 15 * 60)
+    if not email:
+        _audit("admin.login_failed", request, {"email": "(not an email address)"})
+        raise failed
+    # There is deliberately no limit that a stranger could fill for everyone: guesses are limited per
+    # address, and guessing the password alone gains nothing without a code at the same moment.
+    security.rate_limit(f"admin-login:pair:{ip}:{email}", 8, 15 * 60)
     user = auth.check_credentials(email, body.password)
-    if not user or user["role"] != "admin" or not _check_code(user, body.code):
+    if not user or user["role"] != "admin" or not _second_factor(user, body.code):
         _audit("admin.login_failed", request, {"email": email})
-        raise HTTPException(401, "Sign-in failed.")
+        raise failed
     if cw_admin:
         auth.end_session(cw_admin)
     token = auth.create_session(user["id"], kind="admin")
     db.ex("UPDATE users SET last_login_at=? WHERE id=?", (db.now(), user["id"]))
     response.set_cookie(security.ADMIN_COOKIE, token, httponly=True, samesite="strict",
-                        max_age=auth.ADMIN_SESSION_SECONDS, secure=config.BASE_URL.startswith("https"))
+                        max_age=auth.ADMIN_SESSION_SECONDS, secure=config.secure_cookies())
     _audit("admin.login", request, user)
     return {"ok": True, "expires_at": auth.session_for(token, kind="admin")["session_expires_at"]}
 
@@ -106,7 +127,7 @@ def login(body: LoginIn, request: Request, response: Response, cw_admin: str | N
 def logout(request: Request, response: Response, admin: dict = Admin):
     auth.end_session(admin["token"])
     response.delete_cookie(security.ADMIN_COOKIE, httponly=True, samesite="strict",
-                           secure=config.BASE_URL.startswith("https"))
+                           secure=config.secure_cookies())
     _audit("admin.logout", request, admin)
     return {"ok": True}
 
@@ -125,7 +146,7 @@ class ReauthIn(_In):
 
 @router.post("/api/admin/reauth")
 def reauth(body: ReauthIn, request: Request, admin: dict = Admin):
-    security.rate_limit(f"admin-reauth:ip:{security.client_ip(request)}", 20, 15 * 60)
+    security.rate_limit(f"admin-reauth:ip:{security.ip_key(request)}", 20, 15 * 60)
     security.rate_limit(f"admin-reauth:user:{admin['id']}", 8, 15 * 60)
     if not auth.check_credentials(admin["email"], body.password):
         _audit("admin.reauth_failed", request, admin)
@@ -185,6 +206,21 @@ def _check_address(kind: str, data: dict) -> None:
             raise HTTPException(400, "A custom provider address must be a public https:// address that can be reached.")
 
 
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+_PROXY_HEADERS = ("forwarded", "x-forwarded-for", "x-forwarded-proto", "x-forwarded-host", "x-real-ip")
+
+
+def _check_secret_for_key(data: dict, request: Request) -> None:
+    """A key encrypted with the secret printed in this repository is not protected. That is tolerated
+    only when the panel is used directly on the machine it runs on."""
+    if not data.get("api_key") or config.SECRET not in config.PUBLIC_SECRETS:
+        return
+    if request.url.hostname in _LOCAL_HOSTS and not any(h in request.headers for h in _PROXY_HEADERS):
+        return
+    raise HTTPException(400, "Set CASEWRIGHT_SECRET to your own random value on the server (and restart it) "
+                             "before saving an API key.")
+
+
 def _provider_detail(provider: dict, data: dict) -> dict:
     """What the audit log records about a change: field names, never the key."""
     return {"name": provider["name"], "kind": provider["kind"], "enabled": provider["enabled"],
@@ -204,6 +240,7 @@ def list_providers(admin: dict = Admin):
 @router.post("/api/admin/providers")
 def create_provider(body: ProviderNew, request: Request, admin: dict = Recent):
     data = body.model_dump(exclude_unset=True)
+    _check_secret_for_key(data, request)
     _check_address(body.kind, data)
     try:
         provider = provider_store.create_provider(data)
@@ -229,6 +266,7 @@ def update_provider(provider_id: str, body: ProviderChanges, request: Request, a
     current = provider_store.get_provider(provider_id)
     if not current:
         raise HTTPException(404, "Provider not found.")
+    _check_secret_for_key(data, request)
     if (data.get("base_url") or "").strip().rstrip("/") != current["base_url"]:
         _check_address(current["kind"], data)
     try:
@@ -315,7 +353,7 @@ def list_users(admin: dict = Admin):
 
 
 @router.patch("/api/admin/users/{user_id}")
-def update_user(user_id: str, body: UserPatch, request: Request, admin: dict = Admin):
+def update_user(user_id: str, body: UserPatch, request: Request, admin: dict = Recent):
     with db.tx(lock="admin:users"):  # two administrators must not disable each other at once
         user = _find_user(user_id)
         if user_id == admin["id"]:
@@ -343,7 +381,7 @@ def reset_password(user_id: str, request: Request, admin: dict = Recent):
 
 
 @router.post("/api/admin/users/{user_id}/end-sessions")
-def end_sessions(user_id: str, request: Request, admin: dict = Admin):
+def end_sessions(user_id: str, request: Request, admin: dict = Recent):
     user = _find_user(user_id)
     # For yourself, keep the admin session you are using.
     auth.end_all_sessions(user_id, except_token=admin["token"] if user_id == admin["id"] else None)
@@ -357,7 +395,7 @@ class InviteIn(_In):
     email: str | None = Field(None, max_length=200)
     note: str = Field("", max_length=200)
     max_uses: StrictInt = 1
-    expires_days: StrictInt | None = 14
+    expires_days: StrictInt = 14  # every invitation expires
 
 
 @router.get("/api/admin/invitations")
@@ -366,9 +404,9 @@ def list_invitations(admin: dict = Admin):
 
 
 @router.post("/api/admin/invitations")
-def create_invitation(body: InviteIn, request: Request, admin: dict = Admin):
+def create_invitation(body: InviteIn, request: Request, admin: dict = Recent):
     email = (body.email or "").strip() or None
-    if email and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+    if email and (not auth.normalise_email(email) or not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email)):
         raise HTTPException(400, "Please enter a valid email address, or leave it empty.")
     try:
         invitation = invites.create(admin["id"], email=email, note=body.note.strip(), max_uses=body.max_uses,
@@ -392,11 +430,15 @@ def revoke_invitation(invitation_id: str, request: Request, admin: dict = Admin)
 
 @router.get("/api/admin/settings")
 def get_settings(admin: dict = Admin):
-    return {"settings": settings.all()}
+    return {"settings": settings.all(), "domain_registration_allowed": config.domain_registration_allowed()}
 
 
 @router.patch("/api/admin/settings")
-def update_settings(request: Request, changes: dict = Body(...), admin: dict = Admin):
+def update_settings(request: Request, changes: dict = Body(...), admin: dict = Recent):
+    if changes.get("registration_mode") == "domain" and not config.domain_registration_allowed():
+        raise HTTPException(400, "Registration by email domain is switched off: Casewright does not verify "
+                                 "addresses, so anyone who knows an allowed domain could register. Use "
+                                 "invitations, or set CASEWRIGHT_ALLOW_DOMAIN_REGISTRATION=1 on the server.")
     try:
         values = settings.update(changes, admin["id"])
     except ValueError as e:

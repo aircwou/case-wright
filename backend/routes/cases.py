@@ -4,7 +4,7 @@ import secrets
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 
-from .. import ai, auth, config, db, demo, export, ingest, jobs, limits, settings
+from .. import ai, auth, config, db, demo, export, ingest, jobs, limits, security, settings
 
 router = APIRouter()
 
@@ -14,13 +14,18 @@ def _analysis(text: str, hint: dict) -> dict:
 
 
 @router.post("/api/sources/read")
-async def read_source(kind: str = Form(...), url: str = Form(""), text: str = Form(""),
+def read_source(kind: str = Form(...), url: str = Form(""), text: str = Form(""),
                       file: UploadFile | None = File(None), analyze: bool = Form(True),
                       user=Depends(auth.current_user)):
-    """Step 2 + 3: read the source and suggest the teaching context."""
-    result = ingest.read_source(kind, url, text, file.filename if file else None, file.file if file else None)
-    if analyze:
-        result["analysis"] = _analysis(result["text"], {})
+    """Step 2 + 3: read the source and suggest the teaching context.
+
+    A plain function on purpose: reading and analysing block, so they must run in a worker thread."""
+    with security.quota("source_read", user["id"]):
+        pass  # counted before the work, whether or not the reading succeeds
+    with ai.attribution(user_id=user["id"]):
+        result = ingest.read_source(kind, url, text, file.filename if file else None, file.file if file else None)
+        if analyze:
+            result["analysis"] = _analysis(result["text"], {})
     return result
 
 
@@ -32,10 +37,11 @@ def create_case(body: limits.CaseIn, user=Depends(auth.current_user)):
         ctx["_analysis"] = body.analysis
     title = body.title or (body.analysis or {}).get("headline") or "Untitled case"
     t = db.now()
-    db.ex("""INSERT INTO cases (id,user_id,title,status,source_kind,source_ref,source_text,context_json,created_at,updated_at)
-             VALUES (?,?,?,?,?,?,?,?,?,?)""",
-          (cid, user["id"], title[:200], "queued", body.source_kind, body.source_ref, body.source_text,
-           db.dumps(ctx), t, t))
+    with security.quota("case", user["id"]):
+        db.ex("""INSERT INTO cases (id,user_id,title,status,source_kind,source_ref,source_text,context_json,
+                 created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+              (cid, user["id"], title[:200], "queued", body.source_kind, body.source_ref, body.source_text,
+               db.dumps(ctx), t, t))
     jobs.submit(cid)
     return {"id": cid}
 
@@ -89,10 +95,13 @@ def refine(cid: str, body: limits.RefineIn, user=Depends(auth.current_user)):
     pkg = db.loads(c["package_json"], {})
     if body.part not in ai.PART_SCHEMAS or body.part not in pkg:
         raise HTTPException(400, "Choose a part of the case to revise.")
+    with security.quota("refine", user["id"]):
+        pass
     if settings.demo_mode():
         new = pkg[body.part]
     else:
-        new = ai.refine_part(body.part, pkg[body.part], body.instruction, pkg)
+        with ai.attribution(user_id=user["id"], case_id=cid):
+            new = ai.refine_part(body.part, pkg[body.part], body.instruction, pkg)
     pkg[body.part] = new
     if body.part == "blueprint" and new.get("title"):
         db.ex("UPDATE cases SET title=? WHERE id=?", (new["title"], cid))
@@ -105,9 +114,14 @@ def refine(cid: str, body: limits.RefineIn, user=Depends(auth.current_user)):
 
 @router.post("/api/cases/{cid}/retry")
 def retry(cid: str, user=Depends(auth.current_user)):
-    c = _own_case(cid, user)
-    if c["status"] in ("queued", "running"):
+    if _own_case(cid, user)["status"] in ("queued", "running"):
         return {"ok": True}
+    with db.tx(lock="quota:case"):
+        # Read again under the lock, so two clicks start (and count) one attempt.
+        if _own_case(cid, user)["status"] in ("queued", "running"):
+            return {"ok": True}
+        with security.quota("case", user["id"]):
+            db.ex("UPDATE cases SET status='queued' WHERE id=?", (cid,))
     jobs.submit(cid)
     return {"ok": True}
 

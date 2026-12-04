@@ -191,13 +191,13 @@ def send_digest(user: dict, w: dict, flagged: list[dict]) -> None:
         lines += [f"• [{f['score']}/100] {f['title']}", f"  Dilemma: {f['dilemma']}", f"  {f['url']}", ""]
     lines += [f"Open Casewright and click \"Draft as case\" on any item: {link}"]
     rows = "".join(
-        f"<tr><td style='padding:8px;font-weight:bold;color:#1d4ed8'>{f['score']}</td>"
+        f"<tr><td style='padding:8px;font-weight:bold;color:#5055ff'>{f['score']}</td>"
         f"<td style='padding:8px'><a href='{html.escape(f['url'])}'>{html.escape(f['title'])}</a>"
-        f"<br><span style='color:#555'>{html.escape(f['dilemma'])}</span></td></tr>" for f in flagged[:10])
-    body_html = (f"<div style='font-family:Arial,sans-serif;max-width:640px'><h2>New case-worthy events</h2>"
+        f"<br><span style='color:#667085'>{html.escape(f['dilemma'])}</span></td></tr>" for f in flagged[:10])
+    body_html = (f"<div style='font-family:Poppins,Arial,sans-serif;max-width:640px'><h2>New case-worthy events</h2>"
                  f"<p>Hello {html.escape(user['name'])}, Casewright found {len(flagged)} potential case(s) for "
                  f"<b>{html.escape(w['name'])}</b>.</p><table>{rows}</table>"
-                 f"<p><a href='{link}' style='background:#1d4ed8;color:#fff;padding:10px 16px;border-radius:6px;"
+                 f"<p><a href='{link}' style='background:#5055ff;color:#fff;padding:12px 24px;border-radius:9999px;"
                  f"text-decoration:none'>Review and draft as case</a></p></div>")
     mailer.notify(user, f"Casewright: {len(flagged)} new case idea(s) for {w['name']}", "\n".join(lines), body_html, "#/monitor")
 

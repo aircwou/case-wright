@@ -30,7 +30,7 @@ window.HELP = [
     </ul>
     <div class="tip">A link didn't work? Many news sites block automatic reading. In your browser choose <b>Print → Save as PDF</b> and upload the PDF instead.</div>
     <h2>Step 2: Check the context</h2>
-    <p>We read your source and suggest the <b>industry, business function, protagonist's role, organisation maturity and geography</b>. Click a box to pick from a list or type your own. You can also choose students, length, whether to disguise the company, the course and the language, and add anything to emphasise in plain words, for example <i>"Make students calculate break-even."</i></p>
+    <p>The AI reads your source and suggests the <b>industry, business function, protagonist's role, organisation maturity and geography</b>. Click a box to pick from a list or type your own. You can also choose students, length, whether to disguise the company, the course and the language, and add anything to emphasise in plain words, for example <i>"Make students calculate break-even."</i></p>
     <p>The <b>case potential</b> score tells you how teachable the story is. Under 50 usually means there's no clear decision in the source.</p>
     <h2>Step 3: Write the case</h2>
     <p>Click <b>✨ Write my case</b>. Six stages run: analysing the source, designing the dilemma, writing the narrative, building exhibits and stakeholder views, writing the teaching note, and checking quality. It takes 3 to 8 minutes. You can close the page; we'll tell you in your Inbox when it's ready.</p>` },
@@ -81,22 +81,45 @@ window.HELP = [
     <details><summary>My case says "Needs attention".</summary><p>Read the message on the page and click <b>Try again</b>. If it keeps happening, try a longer or clearer source.</p></details>
     <details><summary>Can I keep the real company name?</summary><p>Yes, that's the default. Choose <b>Disguise the company</b> in step 2 for sensitive situations.</p></details>
     <details><summary>Can I write in other languages?</summary><p>Yes. Type the language in step 2.</p></details>
-    <details><summary>Who can see my cases?</summary><p>Only you, unless you turn on the student link for a case.</p></details>
+    <details><summary>Who can see my cases?</summary><p>Other users can't, unless you turn on the student link for a case. The people who run the site can access its database, and your material is sent to AI services to be processed. See the <a href="#/privacy">privacy notice</a>.</p></details>
+    <details><summary>Can I upload confidential material?</summary><p>No. Don't upload confidential or personal data: it is sent to third-party AI services, which are named on the screen before you send it.</p></details>
+    <details><summary>How do I change or reset my password?</summary><p>Change it under <a href="#/settings">Settings</a>. If you forgot it, ask your administrator for a temporary password.</p></details>
+    <details><summary>It says I've reached a limit.</summary><p>The site limits how many cases, revisions, source readings and checks can run in 24 hours. The message says which limit and when to try again.</p></details>
+    <details><summary>The first page takes a minute to open.</summary><p>Some free hosting puts the site to sleep when nobody is using it. Wait about a minute and it will respond.</p></details>
     <details><summary>I'm not getting emails.</summary><p>Check <a href="#/settings">Settings</a> that email alerts are on, and look in your spam folder. If your institution hasn't set up email yet, all messages still appear in your <a href="#/inbox">Inbox</a>.</p></details>` },
 
   { id: "admin", title: "For administrators", html: `
     <h2>Switching on real AI generation</h2>
-    <p>Casewright uses Anthropic's Claude models. Put your API key in the server's <code>.env</code> file and restart:</p>
-    <pre>ANTHROPIC_API_KEY=sk-ant-...
-CASEWRIGHT_MODEL=claude-opus-5-5</pre>
-    <p>Without a key, Casewright runs in <b>demo mode</b> with sample content, which is useful for training.</p>
-    <h2>Email alerts</h2>
-    <pre>SMTP_HOST=smtp.yourdomain.edu
-SMTP_PORT=587
-SMTP_USER=casewright@yourdomain.edu
-SMTP_PASSWORD=...
-SMTP_FROM=Casewright &lt;casewright@yourdomain.edu&gt;</pre>
-    <h2>Other settings</h2>
-    <ul><li><code>CASEWRIGHT_BASE_URL</code>: the public address, used in emails and share links.</li><li><code>CASEWRIGHT_SCAN_HOURS</code>: how often case ideas are checked (default 6).</li><li><code>CASEWRIGHT_SECRET</code>: a long random string.</li></ul>
-    <p>Full instructions are in <code>docs/DEPLOYMENT.md</code>.</p>` },
+    <ol>
+      <li>Create the first administrator with the command line tool (see <code>docs/DEPLOYMENT.md</code>). It shows a two-factor secret for your authenticator app.</li>
+      <li>Open the <a href="/admin">admin panel</a> and sign in with your email, password and six-digit code.</li>
+      <li>Add an AI provider (for example OpenRouter or Google Gemini), enter its key and model, use <b>Test connection</b>, and put it in the writing order.</li>
+    </ol>
+    <p>Changes apply to the next AI call, without a restart. Until a provider is set up, Casewright runs in <b>demo mode</b> with sample content.</p>
+    <h2>People</h2>
+    <p>In the admin panel you can create invitations, choose who may register, set usage limits, disable accounts, reset passwords and read the audit log.</p>
+    <h2>Server settings</h2>
+    <p>Database, secret, email and scheduled scans are set with environment variables. Full instructions are in <code>docs/DEPLOYMENT.md</code>. Keep a safe copy of <code>CASEWRIGHT_SECRET</code>: without it, stored AI keys can't be read.</p>` },
 ];
+
+/* Privacy notice, public at #/privacy. Whoever runs a site should adapt it to their institution. */
+window.PRIVACY = `
+  <h1>Privacy notice</h1>
+  <p>This describes what the Casewright software does with information. The person or institution running this site is responsible for it; ask them about their own policies or to have your data removed.</p>
+  <h3>What is stored</h3>
+  <ul>
+    <li>Your name, institution, email address and a one-way hash of your password.</li>
+    <li>The source text you provide, your cases and earlier versions, watchlists, case ideas and inbox messages.</li>
+    <li>Usage records (such as how many cases were written and which AI service was used) and a log of administrator actions, which includes network addresses.</li>
+    <li>A sign-in cookie. There are no advertising or tracking cookies.</li>
+  </ul>
+  <p>Uploaded files are used to extract text. Deleting a case removes it and its versions from the live database; backups made by the host may keep copies for a while.</p>
+  <h3>Who receives information</h3>
+  <ul>
+    <li><b>AI services</b> receive your source material, instructions and watched news items so they can write and score cases. Their own terms apply, and some free services may keep the material, let people review it or use it to improve their products. Do not submit confidential or personal data.</li>
+    <li><b>Google's unpaid Gemini API</b>: Google's terms say not to submit sensitive, confidential or personal information, and allow only paid services in apps offered to users in the European Economic Area, Switzerland or the United Kingdom.</li>
+    <li><b>News and web sites</b>: links you give are fetched by the server, and watchlist words are sent to news search (Google News) and the feeds you add.</li>
+    <li><b>Email, hosting and database providers</b> chosen by whoever runs the site process the data needed to provide the service.</li>
+    <li><b>Your browser's speech service</b> may receive audio if you use live dictation.</li>
+    <li><b>Anyone with a student link</b> can read that case (and its teaching note, if you included it) until you turn the link off.</li>
+  </ul>`;

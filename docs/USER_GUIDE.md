@@ -27,14 +27,16 @@ There are two ways to get a case:
 ## 2. Getting started (2 minutes)
 
 1. Open Casewright in your web browser (Chrome, Edge, Safari or Firefox). Your administrator will give you the address.
-2. Click **Create a free account**. Enter your name, institution (optional), email and a password of at least 8 characters.
+2. Open the invitation link your administrator sent you, or click **Create an account**. Enter your invitation code if asked, your name, institution (optional), email and a password of at least 8 characters that is not a common one. Registration may be closed or limited to your institution's email addresses.
 3. You arrive on the **Home** page. It has two big buttons:
    * **Create a new case** (Method 1)
    * **Set up case ideas** (Method 2)
 
 The menu at the top is always there: **Home, New case, My cases, Case ideas, Inbox, Help**.
 
-> If you see a yellow **Demo mode** bar, the AI is not switched on yet. Casewright will show a sample case so you can practise. Ask your administrator to add the AI key (see section 9).
+> If you see a yellow **Demo mode** bar, Casewright shows sample cases so you can practise. Ask your administrator to switch on real generation (see section 10).
+
+**Before you send anything.** Your sources and instructions are sent to third-party AI services; the screen names them. Their terms apply, and free services may keep or use what they receive. **Do not upload confidential or personal data.** Google's terms for its unpaid Gemini API also restrict use for users in the European Economic Area, Switzerland and the United Kingdom. See the **Privacy notice** link at the bottom of every page.
 
 ---
 
@@ -86,7 +88,7 @@ You see a progress bar with six stages:
 5. Writing the teaching note
 6. Running quality checks
 
-It usually takes **3 to 8 minutes**. You can close the page. A message arrives in your **Inbox** (and by email, if your institution has set email up) when the case is ready.
+It usually takes **3 to 8 minutes**, longer if an AI service is busy; a note on the progress page then explains the wait. You can close the page. A message arrives in your **Inbox** (and by email, if your institution has set email up) when the case is ready.
 
 ---
 
@@ -127,7 +129,7 @@ The Quality check lists any problems and, importantly, **every illustrative (inv
 2. Tick **Turn on the student link**, then click **Update**.
 3. Click **Copy link** and paste it into your LMS (Moodle, Canvas, Blackboard, Google Classroom), an email, or WhatsApp.
 
-Students open the link in any browser without an account. They see the case, exhibits and stakeholder perspectives only. They never see the teaching note, unless you tick **Also include the teaching note** (meant for co-instructors). To stop sharing, untick the box and click **Update**; the link stops working immediately.
+Anyone who has the link can open it, so share it with care. Students open it in any browser without an account. They see the case, exhibits and stakeholder perspectives only. They never see the teaching note, unless you tick **Also include the teaching note** (meant for co-instructors). To stop sharing, untick the box and click **Update**; the link stops working immediately.
 
 ## 6. Download or print
 
@@ -165,7 +167,16 @@ Each idea shows its score, headline, the possible dilemma and why it scored well
 
 ---
 
-## 8. Frequently asked questions
+## 8. Your account, limits and review
+
+* **Password:** change it under **Settings**. If you forget it, your administrator gives you a temporary password; you must choose a new one when you first sign in with it.
+* **Limits:** there are daily limits on cases, revisions, source readings and news checks. The message tells you which one you reached and when to try again.
+* **Review:** AI can state wrong facts and figures. Read the whole case and check it against the source before teaching or sharing it.
+* **Notes on a case:** if part of a long source was summarised, or similar, a note appears above the case.
+
+---
+
+## 9. Frequently asked questions
 
 **Is the case factually accurate?** Facts and figures taken from your source are kept accurate, and the Source tab lists every figure with the exact wording it came from. Details added to make the case teachable are labelled as illustrative in the exhibits and listed on the Quality tab. Always read the case before you teach it, just as you would review a colleague's draft.
 
@@ -177,12 +188,12 @@ Each idea shows its score, headline, the possible dilemma and why it scored well
 
 **How long does a case take?** Reading the source: under a minute. Writing the full package: 3 to 8 minutes.
 
-**Who can see my cases?** Only you, unless you turn on the student link for a specific case.
+**Who can see my cases?** Other users can't, unless you turn on the student link for a specific case. The people who run the site can access its database, and AI services receive what is sent for processing.
 
 **Can I write cases in other languages?** Yes. Type the language in step 2 (for example Hindi, Spanish, French).
 
 ---
 
-## 9. For administrators
+## 10. For administrators
 
-See `DEPLOYMENT.md` for installation. To switch on real AI generation, set `ANTHROPIC_API_KEY` in the server's `.env` file and restart. To switch on email alerts, fill in the `SMTP_*` settings.
+See `DEPLOYMENT.md`. In short: create the first administrator with the command line tool, sign in at `/admin` with the two-factor code, add an AI provider and its key, then invite your users. Email is set up with server settings.

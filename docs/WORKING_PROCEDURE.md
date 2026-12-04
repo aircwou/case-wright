@@ -38,6 +38,8 @@ Use it as a printed checklist the first few times.
 | B8 | If a revision went wrong, use **⋯ → Restore** to return to an earlier version | ⋯ menu | Earlier version back |
 | B9 | Approve: you're comfortable teaching the case as it stands | | Case approved |
 
+**Data rule:** never upload confidential or personal data; sources are sent to third-party AI services.
+
 **Academic integrity rule:** never present an illustrative detail (an invented quote or number) as a real fact. Keep the labels, or replace them with verified information.
 
 ## Procedure C: Share and distribute
@@ -70,13 +72,13 @@ Use it as a printed checklist the first few times.
 
 | # | Action | Frequency |
 |---|---|---|
-| E1 | Install following `DEPLOYMENT.md`; set `ANTHROPIC_API_KEY`, `CASEWRIGHT_SECRET`, `CASEWRIGHT_BASE_URL` | Once |
-| E2 | Set the `SMTP_*` settings so professors receive email alerts; test by drafting a case and checking the "case ready" email | Once |
+| E1 | Install following `DEPLOYMENT.md`; set `CASEWRIGHT_SECRET` (keep a copy) and `CASEWRIGHT_BASE_URL`; create the first administrator; add AI providers in `/admin`; invite users | Once |
+| E2 | Set up email (Resend API or SMTP); test by writing a case and checking the "case ready" email. On hosting that sleeps, also set up the external scan scheduler | Once |
 | E3 | Put the app behind HTTPS (a reverse proxy such as Caddy or Nginx, or a cloud platform) | Once |
-| E4 | Back up the `data/` folder (database and uploads) | Daily |
+| E4 | Back up the database (`DEPLOYMENT.md` section 8) and test a restore now and then | Daily |
 | E5 | Check `/health` returns `{"ok": true}`, and look at the server log for `Event Monitor scheduled` | Weekly |
-| E6 | Review AI usage costs in the Anthropic Console | Monthly |
-| E7 | Update: stop the app, replace the code, `pip install -r requirements.txt`, start the app. The database upgrades itself | As needed |
+| E6 | Review usage, errors and the audit log in `/admin`; check provider limits, terms and any costs | Monthly |
+| E7 | Update: back up, then follow `DEPLOYMENT.md` section 8. The database upgrades itself | As needed |
 
 ## Roles and responsibilities
 
@@ -84,4 +86,4 @@ Use it as a printed checklist the first few times.
 |---|---|
 | Professor | Choosing sources, checking context, reviewing every case before teaching (Procedure B), sharing |
 | Programme office / TA (optional) | Formatting Word exports in the institution's template, uploading to the LMS |
-| IT administrator | Installation, keys, email, HTTPS, backups, updates (Procedure E) |
+| IT administrator | Installation, providers and keys, users, email, HTTPS, backups, updates (Procedure E) |

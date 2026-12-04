@@ -1,44 +1,97 @@
 """Email delivery. Every notification is also stored for the in-app inbox,
-so professors never miss an alert even if email is not configured."""
+so professors never miss an alert even if email is not configured.
+
+Two ways to send, chosen by environment variables:
+  * an HTTPS email API (Resend), when RESEND_API_KEY is set. Use this on hosts that block SMTP ports.
+  * SMTP, when SMTP_HOST is set.
+"""
 import logging
+import os
+import re
 import smtplib
+import ssl
 from email.message import EmailMessage
+
+import httpx
 
 from . import config, db
 
 log = logging.getLogger("casewright.mail")
 
+RESEND_URL = "https://api.resend.com/emails"
+# Control characters and Unicode line separators: never allowed in a header.
+_HEADER_BREAKS = re.compile(r"[\x00-\x1f\x7f-\x9f  ]+")
+
+
+def _api_key() -> str:
+    return os.getenv("RESEND_API_KEY", "").strip()
+
+
+def _sender() -> str:
+    return _one_line(os.getenv("EMAIL_FROM", "").strip() or config.SMTP["from"])
+
+
+def _one_line(value) -> str:
+    return _HEADER_BREAKS.sub(" ", str(value or "")).strip()
+
 
 def email_configured() -> bool:
-    return bool(config.SMTP["host"])
+    return bool(_api_key() or config.SMTP["host"])
 
 
-def send_email(to: str, subject: str, text: str, html: str | None = None) -> bool:
-    if not email_configured():
-        return False
+def _send_api(to: str, subject: str, text: str, html: str | None) -> None:
+    body = {"from": _sender(), "to": [to], "subject": subject, "text": text}
+    if html:
+        body["html"] = html
+    r = httpx.post(RESEND_URL, json=body, headers={"Authorization": f"Bearer {_api_key()}"},
+                   timeout=30, follow_redirects=False)
+    if not 200 <= r.status_code < 300:
+        # The status only: response bodies and request headers stay out of the log.
+        raise RuntimeError(f"email service returned HTTP {r.status_code}")
+
+
+def _send_smtp(to: str, subject: str, text: str, html: str | None) -> None:
     msg = EmailMessage()
     msg["Subject"] = subject
-    msg["From"] = config.SMTP["from"]
+    msg["From"] = _sender()
     msg["To"] = to
     msg.set_content(text)
     if html:
         msg.add_alternative(html, subtype="html")
+    host, port = config.SMTP["host"], config.SMTP["port"]
+    context = ssl.create_default_context()  # verifies the server's certificate and name
+    implicit_tls = config.SMTP["tls"] and port == 465
+    server = (smtplib.SMTP_SSL(host, port, timeout=30, context=context) if implicit_tls
+              else smtplib.SMTP(host, port, timeout=30))
+    with server as s:
+        if config.SMTP["tls"] and not implicit_tls:
+            s.starttls(context=context)
+        if config.SMTP["user"]:
+            s.login(config.SMTP["user"], config.SMTP["password"])
+        s.send_message(msg)
+
+
+def send_email(to: str, subject: str, text: str, html: str | None = None) -> bool:
+    """Send one message. Returns False (and logs) instead of raising."""
+    if not email_configured():
+        return False
     try:
-        with smtplib.SMTP(config.SMTP["host"], config.SMTP["port"], timeout=30) as s:
-            if config.SMTP["tls"]:
-                s.starttls()
-            if config.SMTP["user"]:
-                s.login(config.SMTP["user"], config.SMTP["password"])
-            s.send_message(msg)
+        send = _send_api if _api_key() else _send_smtp
+        send(_one_line(to), _one_line(subject), text, html)
         return True
-    except Exception as e:  # never let email break a scan
-        log.warning("Email to %s failed: %s", to, e)
+    except Exception as e:  # never let email break a scan or a finished case
+        log.warning("Email to %s failed: %s", _one_line(to), _one_line(e)[:300])
         return False
 
 
 def notify(user: dict, subject: str, text: str, html: str | None = None, link: str = "") -> None:
-    emailed = False
-    if user.get("email_alerts", 1):
-        emailed = send_email(user["email"], subject, text, html)
-    db.ex("INSERT INTO notifications (id,user_id,subject,body,link,emailed,read,created_at) VALUES (?,?,?,?,?,?,0,?)",
-          (db.new_id(), user["id"], subject, text, link, int(emailed), db.now()))
+    """Email the user (if wanted) and store the message in their inbox. Never raises."""
+    try:
+        subject = _one_line(subject)
+        emailed = False
+        if user.get("email_alerts", 1):
+            emailed = send_email(user["email"], subject, text, html)
+        db.ex("INSERT INTO notifications (id,user_id,subject,body,link,emailed,read,created_at) VALUES (?,?,?,?,?,?,0,?)",
+              (db.new_id(), user["id"], subject, text.replace("\x00", ""), link, int(emailed), db.now()))
+    except Exception:
+        log.exception("Could not record a notification")

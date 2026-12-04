@@ -6,8 +6,6 @@
   <title>Casewright</title>
   <meta name="description" content="Casewright turns news, reports and your own ideas into classroom-ready teaching cases.">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231e3a8a'/><path d='M9 10h14M9 16h14M9 22h9' stroke='white' stroke-width='3' stroke-linecap='round'/></svg>">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:wght@400;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
@@ -20,6 +18,7 @@
       <a href="#/monitor" data-nav="monitor">Case ideas</a>
       <a href="#/inbox" data-nav="inbox">Inbox <span id="unread" class="badge" hidden></span></a>
       <a href="#/help" data-nav="help">Help</a>
+      <a href="/admin" id="adminLink" hidden>Admin</a>
       <a href="#/settings" class="mobile-only">Settings</a>
       <a href="#/login" class="mobile-only" id="logout2">Sign out</a>
     </nav>
@@ -30,10 +29,11 @@
     <button class="btn ghost small menu-btn" id="menuBtn" aria-label="Menu">☰</button>
   </header>
   <div id="demoBanner" class="banner" hidden>
-    <strong>Demo mode.</strong> Casewright is showing sample cases because no AI key is set up yet. Everything else works.
-    <a href="#/help/admin">How to switch on real generation</a>
+    <strong>Demo mode.</strong> Casewright is showing sample cases instead of AI-written ones. Everything else works.
+    <a href="#/help/admin">How an administrator switches on real generation</a>
   </div>
   <main id="app" tabindex="-1"></main>
+  <footer class="foot no-print"><a href="#/privacy">Privacy notice</a></footer>
   <div id="toast" role="status" aria-live="polite"></div>
   <div id="modal" class="modal" hidden><div class="modal-card" id="modalCard"></div></div>
   <script src="/static/help.js"></script>

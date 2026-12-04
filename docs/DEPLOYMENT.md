@@ -1,16 +1,20 @@
 # Casewright: Setup and Deployment
 
-Casewright is one Python web service (FastAPI) that also serves the JavaScript front end.
-Data lives in a single SQLite file under `data/`. No separate database server or build step is needed.
+Casewright is one Python web service (FastAPI) that also serves the JavaScript front end. There is no build step.
+It stores data in a SQLite file, or in PostgreSQL when `DATABASE_URL` is set.
+
+Provider limits and terms quoted here were read on their own websites in December 2026 and change often.
+Check the linked pages before you rely on them.
 
 ## 1. Requirements
 
-* Python 3.10 or newer
-* An Anthropic API key for real case generation (without it the app runs in **demo mode** with sample content)
-* Outbound internet access to `api.anthropic.com`, news sites, and `news.google.com` (for the Event Monitor)
-* Optional: an SMTP mailbox for email alerts
+* Python 3.10 or newer (the container uses 3.13), or Docker
+* For real case generation, an account and API key with an AI provider (OpenRouter, Google Gemini, Groq for news
+  screening, another OpenAI-compatible service, or Anthropic). Without one the app runs in **demo mode**
+* Outbound HTTPS to your AI providers, news sites and `news.google.com`
+* Optional: email, through the Resend API or an SMTP mailbox
 
-## 2. Run on your own computer (10 minutes)
+## 2. Run on your own computer
 
 ```bash
 cd casewright
@@ -18,120 +22,265 @@ python -m venv .venv
 source .venv/bin/activate            # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 cp .env.example .env                 # Windows: copy .env.example .env
-# edit .env: set ANTHROPIC_API_KEY and CASEWRIGHT_SECRET
-python -m uvicorn backend.app:app --host 0.0.0.0 --port 8000
+python -m uvicorn backend.app:app --host 127.0.0.1 --port 8000
 ```
 
-Open http://localhost:8000 and create an account.
-
-Get an API key at https://console.anthropic.com (Settings → API keys).
+Then create an administrator (section 4) and open http://localhost:8000.
 
 ## 3. Run with Docker
 
 ```bash
-cp .env.example .env      # then edit it
+cp .env.example .env      # set CASEWRIGHT_SECRET and CASEWRIGHT_BASE_URL
 docker compose up -d --build
 ```
 
-The app listens on port 8000. The `./data` folder is mounted as a volume so cases survive restarts.
+* The app listens on `127.0.0.1:8000`, so only the same machine can reach it. For other users, put an HTTPS
+  reverse proxy in front and set `CASEWRIGHT_BASE_URL` to the `https://` address. With Caddy:
+  ```
+  cases.youruniversity.edu {
+      reverse_proxy 127.0.0.1:8000
+  }
+  ```
+  Behind one proxy, set `CASEWRIGHT_TRUSTED_PROXY_HOPS=1`.
+* The container runs as an unprivileged user. Data is kept in the Docker volume `casewright-data`.
+  If you used an earlier version that stored data in `./data`, copy the database into the volume once
+  (see the restore command in section 8).
+* Run a **single** process (one container, one worker). The scheduler and case writing run inside it.
 
-## 4. Put it on the internet
+## 4. First administrator
 
-Any host that runs a Docker container or a Python process works: a university VM, AWS Lightsail/EC2,
-Azure App Service, Google Cloud Run (with a persistent volume), Render or Railway (add a persistent disk mounted at `/app/data`).
+There is no default administrator, and signing up in the browser never creates one. Use the command line tool:
 
-1. Set `CASEWRIGHT_BASE_URL` to the public address, for example `https://cases.youruniversity.edu`.
-   It is used in emails and student share links.
-2. Serve it over HTTPS. On a VM, the simplest is Caddy:
-   ```
-   cases.youruniversity.edu {
-       reverse_proxy localhost:8000
-   }
-   ```
-3. Run a **single** app process (one container or one `uvicorn` worker). The Event Monitor scheduler and background
-   case writing run inside that process; several workers would scan the news several times.
-4. Keep it running with Docker's `restart: unless-stopped` (already in `docker-compose.yml`) or a systemd service:
-   ```ini
-   [Unit]
-   Description=Casewright
-   After=network.target
-   [Service]
-   WorkingDirectory=/opt/casewright
-   ExecStart=/opt/casewright/.venv/bin/uvicorn backend.app:app --host 127.0.0.1 --port 8000
-   Restart=always
-   [Install]
-   WantedBy=multi-user.target
-   ```
+```bash
+python -m backend.admin_cli create-admin --email you@university.edu --name "Your Name"
+```
 
-## 5. Settings (`.env`)
+It creates the account (or promotes an existing one) and shows a two-factor secret **once**. Add it to an
+authenticator app. Other commands: `reset-totp --email …`, `demote --email …`, `list-admins`.
+
+With Docker: `docker compose exec casewright python -m backend.admin_cli create-admin --email …`
+
+For a hosted database (for example on Render's free plan, which has no shell), run the tool **on your own
+computer**, with the repository and its requirements installed:
+
+```bash
+export DATABASE_URL='postgresql://…?sslmode=require'     # the same database as the server
+export CASEWRIGHT_SECRET='…'                             # exactly the same value as on the server
+python -m backend.admin_cli create-admin --email you@university.edu
+```
+
+Then open `/admin`, sign in with email, password and the six-digit code, and:
+
+1. **Providers:** add each provider with its key and model name, press **Test connection**, and set the order
+   for case writing and for news screening. A suggested order is OpenRouter, then Google Gemini; Groq for
+   screening only. Changes apply to the next AI call, without a restart.
+2. **Invitations:** create invitation links for your users.
+3. **Settings:** registration mode and daily usage limits.
+
+Before you choose providers, read their data terms. Free services may keep or use what is sent to them.
+[Google's Gemini API terms](https://aistudio.google.com/docs/terms) say not to submit sensitive, confidential
+or personal information to unpaid services, and that only paid services may be used for apps offered to users
+in the European Economic Area, Switzerland or the United Kingdom.
+
+## 5. Free hosting: Render, Neon and an external scheduler
+
+### What the free plans give you
+
+[Render free web service](https://render.com/docs/free):
+
+* Sleeps after 15 minutes without incoming traffic; waking takes about a minute.
+* Files are lost on every redeploy, restart or sleep, so **SQLite must not be used there**.
+* 750 free instance hours per workspace per month. No shell and no one-off jobs. It may be restarted at any time.
+* Outbound SMTP ports 25, 465 and 587 are blocked: use the email API (section 7).
+* Render's free PostgreSQL expires 30 days after creation. Do not use it for Casewright.
+
+[Neon free plan](https://neon.com/pricing): 1 GB of storage and 100 compute-hours per project per month,
+database sleeps after 5 minutes without use, 6 hours of change history, 5 GB of data transfer. It is not a
+trial. Running out of compute or transfer pauses the database until the next month.
+
+### Steps
+
+1. **Neon:** create a project in a region close to your Render region. Copy the connection string; it should
+   end with `sslmode=require`.
+2. **Secret:** generate one and store it somewhere safe, outside Render:
+   `python -c "import secrets; print(secrets.token_urlsafe(48))"`
+3. **Render:** push the repository to your Git host, then *New → Blueprint* and select it. `render.yaml`
+   creates one free web service. Enter `DATABASE_URL` and `CASEWRIGHT_SECRET` when asked. `CRON_TOKEN` is
+   generated for you. The service listens on the port Render provides and is health-checked at `/health`.
+   Render sets the public address; set `CASEWRIGHT_BASE_URL` only if you use your own domain.
+4. **Administrator:** run the command in section 4 from your own computer.
+5. **Email** (optional): add `RESEND_API_KEY` and `EMAIL_FROM` in the Render dashboard.
+6. **Scheduler:** set up section 6.
+7. **Check the client address setting.** `render.yaml` sets `CASEWRIGHT_TRUSTED_PROXY_HOPS=1`. Sign in to the
+   admin panel and look at the address in the audit log. It should be your own public IP address. If it is an
+   internal or hosting-network address, raise the value by one, redeploy and check again. Do not set it higher
+   than needed.
+
+A sleeping service does no work. A case that was being written when it went to sleep continues when the service
+wakes; keeping the progress page open keeps it awake.
+
+## 6. Scheduled news scans
+
+The built-in scheduler scans every `CASEWRIGHT_SCAN_HOURS` hours **while the app is running**. On hosting that
+sleeps, call the scan endpoint from outside:
+
+```
+POST https://your-app.onrender.com/api/cron/scan
+X-Cron-Token: <CRON_TOKEN>
+```
+
+It answers `202` and scans in the background. The endpoint is off unless `CRON_TOKEN` has at least 16 characters.
+The first request to a sleeping service takes about a minute, so allow a generous timeout.
+
+**GitHub Actions** (add as `.github/workflows/scan.yml`, with repository secrets `CASEWRIGHT_URL` and
+`CRON_TOKEN`):
+
+```yaml
+name: casewright-scan
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - run: >
+          curl --fail --max-time 180 --retry 3 --retry-delay 30 --retry-all-errors
+          -X POST -H "X-Cron-Token: $CRON_TOKEN" "$CASEWRIGHT_URL/api/cron/scan"
+        env:
+          CRON_TOKEN: ${{ secrets.CRON_TOKEN }}
+          CASEWRIGHT_URL: ${{ secrets.CASEWRIGHT_URL }}
+```
+
+Scheduled workflows can start late, and GitHub may switch them off in inactive repositories.
+
+**cron-job.org** or a similar service also works, but its default request timeout is reported as 30 seconds,
+shorter than a cold start. Create two jobs: `GET /health` to wake the app, and the `POST` above a few minutes
+later with the header.
+
+## 7. Email
+
+Without email, every message still appears in the in-app Inbox.
+
+**Email API (Resend)**, required where SMTP ports are blocked:
+
+```
+RESEND_API_KEY=re_…
+EMAIL_FROM=Casewright <casewright@your-verified-domain.example>
+```
+
+Verify your own domain in Resend. Without one, its test sender can
+[only email your own Resend account address](https://resend.com/docs/knowledge-base/403-error-resend-dev-domain).
+The free plan has [daily and monthly limits](https://resend.com/docs/knowledge-base/account-quotas-and-limits)
+(100 a day and 3,000 a month when checked).
+
+**SMTP:** `SMTP_HOST`, `SMTP_PORT` (587 with STARTTLS, or 465), `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`,
+`SMTP_TLS`. The server's certificate is checked. Gmail needs an app password.
+
+If `RESEND_API_KEY` is set it is used; otherwise SMTP.
+
+## 8. Backups, restore and the secret
+
+**Keep a copy of `CASEWRIGHT_SECRET` separately from the database backups.** It encrypts stored AI keys and
+two-factor secrets. If it is lost or changed, enter the provider keys again and run `reset-totp` for each
+administrator.
+
+**PostgreSQL** (Neon's 6-hour history is not a backup plan). Use client tools at least as new as the server:
+
+```bash
+pg_dump "$DATABASE_URL" --format=custom --file=casewright-$(date +%F).dump
+pg_restore --clean --if-exists --no-owner --dbname="$DATABASE_URL" casewright-YYYY-MM-DD.dump
+```
+
+Stop the app before restoring, and test a restore into an empty database from time to time.
+
+**SQLite without Docker:** `sqlite3 data/casewright.db ".backup backup.db"`
+
+**SQLite with Docker:**
+
+```bash
+# back up
+docker compose exec casewright python -c "import sqlite3; s=sqlite3.connect('/app/data/casewright.db'); d=sqlite3.connect('/app/data/backup.db'); s.backup(d); d.close()"
+docker compose cp casewright:/app/data/backup.db ./backup.db
+# restore (backup.db in the current folder)
+docker compose stop casewright
+docker compose run --rm --no-deps -v "$PWD:/restore:ro" casewright sh -c "rm -f /app/data/casewright.db-wal /app/data/casewright.db-shm && cp /restore/backup.db /app/data/casewright.db"
+docker compose up -d
+```
+
+**Updates:** back up first. Docker: `docker compose up -d --build`. Otherwise stop the app, replace the code,
+`pip install -r requirements.txt`, start it. The database is upgraded at start. There is no tool to move data
+from SQLite to PostgreSQL.
+
+## 9. Settings (environment variables or `.env`)
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | (none) | Enables real AI generation. Without it: demo mode |
-| `CASEWRIGHT_MODEL` | `claude-opus-5-5` | Model for case writing |
-| `CASEWRIGHT_SCREEN_MODEL` | same as above | Model for scoring news items. `claude-sonnet-5-5` or `claude-haiku-5-5` lowers monitor cost |
-| `CASEWRIGHT_SECRET` | dev value | Set a long random string |
-| `CASEWRIGHT_BASE_URL` | `http://localhost:8000` | Public address used in emails and links |
-| `CASEWRIGHT_DB` | `./data/casewright.db` | Database file |
+| `CASEWRIGHT_SECRET` | development value | Encrypts keys and two-factor secrets. In production: your own, at least 32 characters, or the app does not start |
+| `CASEWRIGHT_BASE_URL` | Render's address, else `http://localhost:8000` | Public address, used in emails and links |
+| `CASEWRIGHT_ENV` | automatic | `production` or `development`. Automatic: production if the address is https or on Render |
+| `DATABASE_URL` | (none) | PostgreSQL address. Add `?sslmode=require` for hosted databases |
+| `CASEWRIGHT_DB` | `./data/casewright.db` | SQLite file |
+| `CASEWRIGHT_UPLOADS` | `./data/uploads` | Temporary upload folder |
+| `CASEWRIGHT_REGISTRATION` | `invite` | `invite`, `domain`, `open` or `closed`, until an administrator saves a choice |
+| `CASEWRIGHT_DEMO_MODE` | automatic | `1` sample cases, `0` real AI. Automatic: demo until a provider is set up. The admin setting overrides it |
+| `CASEWRIGHT_TRUSTED_PROXY_HOPS` | `0` | Reverse proxies whose `X-Forwarded-For` entry is trusted |
+| `CRON_TOKEN` | (none) | Enables `/api/cron/scan` (at least 16 characters) |
 | `CASEWRIGHT_SCAN_HOURS` | `6` | Event Monitor interval |
-| `CASEWRIGHT_DEMO_MODE` | auto | `1` forces demo mode (training), `0` forces real mode |
 | `CASEWRIGHT_MAX_UPLOAD_MB` | `25` | Upload size limit |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_TLS` | (none) | Email alerts. Gmail/Google Workspace: `smtp.gmail.com`, port 587, an app password |
+| `ANTHROPIC_API_KEY`, `CASEWRIGHT_MODEL`, `CASEWRIGHT_SCREEN_MODEL` | | Optional paid Anthropic access from the environment |
+| `RESEND_API_KEY`, `EMAIL_FROM` | | Email through the Resend API |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_TLS` | | Email through SMTP |
+| `PORT` | `8000` | Port the container listens on (set by hosts such as Render) |
 
-## 6. Voice recordings
+Usage limits (rolling 24 hours) are set in the admin panel. Defaults: 5 cases per user and 20 in total,
+2 cases in progress per user, 20 revisions per user and 100 in total, 5 manual scans per user and 30 in total,
+30 source readings per user.
 
-* **Speak now** (live dictation) works in Chrome and Edge with no server setup.
-* **Uploaded audio files** (mp3, m4a, wav…) are transcribed on the server with the open-source
-  `faster-whisper` model. Install it with `pip install faster-whisper` (about 500 MB download on first use).
-  Without it, Casewright asks the professor to use dictation or typed text instead.
+## 10. Voice recordings
 
-## 7. How the AI pipeline works
+* Live dictation works in Chrome and Edge with no server setup.
+* Uploaded audio files are transcribed on the server only if the optional `faster-whisper` package is installed
+  (`pip install faster-whisper`). It is not in the container image and needs more memory than small free plans offer.
 
-Each case is written in six Claude calls, each returning schema-validated JSON (structured outputs):
+## 11. How case writing works
 
-1. **Source analysis**: facts, every figure with its source wording, actors, tensions, suggested context, case-worthiness score
-2. **Blueprint**: protagonist, decision question, 2 to 4 options with pros/cons, learning objectives, frameworks, outline
-3. **Narrative**: opening, body sections, closing, at the chosen length and language
-4. **Stakeholders and exhibits**: 4 to 7 stakeholders, 3 to 5 internally consistent tables, invented values labelled
-5. **Teaching note**: synopsis, assignment questions, 80-minute session plan, model answers, board plan, rubric
-6. **Quality review**: nine editorial checks, source fidelity, list of illustrative elements, suggestions
+Each case is written in six AI calls, each returning JSON that is checked against a schema: source analysis,
+blueprint, narrative, stakeholders and exhibits, teaching note, quality review. Finished stages are saved, so a
+retry continues where it stopped. If a provider is busy or over its limit, the next one in your order is tried,
+or the case waits and says so. Free tiers have low daily limits, and quality varies between models: try a few and
+read the results.
 
-The **Draft as case** button on a monitored news item first tries to read the article. If the site blocks it,
-Claude's web search and web fetch tools assemble a sourced dossier from reputable reports.
+For news items whose article can't be read, Casewright gathers related news reports. If there is not enough
+material, it says so instead of writing the case.
 
-Calls use adaptive thinking and streaming, and the server-side refusal fallback (`fallbacks: "default"`).
-Rough cost per full case with Claude Opus 5.5 is in the order of US$0.50 to US$1.50, depending on source and
-case length (an estimate; check actual usage in the Anthropic Console).
-
-## 8. Backups and updates
-
-* Back up the `data/` folder daily (it holds the database and uploads). SQLite runs in WAL mode; copying the
-  folder while the app is idle, or using `sqlite3 data/casewright.db ".backup backup.db"`, is safe.
-* To update: stop the app, replace the code, `pip install -r requirements.txt`, start it again.
-  Tables are created automatically.
-
-## 9. Tests
+## 12. Tests
 
 ```bash
-pip install pytest
+pip install -r requirements-dev.txt
 python -m pytest -q tests
 ```
 
-The tests run in demo mode with the network mocked, and drive the real six-stage pipeline with a fake Claude
-to check every stage's wiring and every JSON schema.
+Tests use temporary databases and make no real AI or email calls. Set `TEST_DATABASE_URL` to also run them
+against PostgreSQL.
 
-## 10. API overview
+To change a dependency, edit `requirements.txt` and regenerate the lock file with the command at the top of it.
 
-All endpoints are under `/api` and use a session cookie (or `Authorization: Bearer <token>`).
+## 13. API overview
+
+Endpoints are under `/api`. The web app signs in with a session cookie. Errors are `{"detail": "message"}`.
 
 | Method | Path | Purpose |
 |---|---|---|
+| GET | `/api/status` | Public: demo mode, AI services in use, registration mode |
 | POST | `/api/auth/register`, `/api/auth/login`, `/api/auth/logout` | Accounts |
+| POST | `/api/auth/password` | Change password |
 | GET/PATCH | `/api/me` | Profile and email alert preference |
 | POST | `/api/sources/read` | Read a URL / file / text / voice and suggest context |
 | POST/GET | `/api/cases`, `/api/cases/{id}` | Start generation, list, open |
-| PUT | `/api/cases/{id}` | Save edits (creates a version) |
-| POST | `/api/cases/{id}/refine` | AI revision of one part from a plain-language instruction |
+| PUT/DELETE | `/api/cases/{id}` | Save edits (creates a version), delete |
+| POST | `/api/cases/{id}/retry`, `/api/cases/{id}/refine` | Try again; AI revision of one part |
 | GET/POST | `/api/cases/{id}/versions`, `.../versions/{vid}/restore` | History |
 | POST | `/api/cases/{id}/share` | Student link on/off |
 | GET | `/api/shared/{token}` | Public student view |
@@ -139,3 +288,6 @@ All endpoints are under `/api` and use a session cookie (or `Authorization: Bear
 | CRUD | `/api/watchlists`, POST `/api/watchlists/{id}/scan` | Event Monitor |
 | GET/POST | `/api/events`, `/api/events/{id}/draft`, `/api/events/{id}/dismiss` | Case ideas |
 | GET/POST | `/api/notifications`, `/api/notifications/read` | Inbox |
+| POST | `/api/cron/scan` | External scheduler (`X-Cron-Token`) |
+| various | `/api/admin/…` | Administrator panel |
+| GET | `/health` | Health check |

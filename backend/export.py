@@ -1,9 +1,25 @@
 """Word (.docx) export of the student case and the teaching note."""
 import io
+import re
 
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Pt, RGBColor
+
+
+# Characters that cannot appear in the XML inside a .docx file.
+_XML_ILLEGAL = re.compile(r"[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+
+
+def _clean(value):
+    """A copy of `value` with characters that Word cannot store removed from every string."""
+    if isinstance(value, str):
+        return _XML_ILLEGAL.sub("", value.replace("\r\n", "\n").replace("\x0b", "\n").replace("\x0c", "\n"))
+    if isinstance(value, dict):
+        return {k: _clean(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_clean(v) for v in value]
+    return value
 
 
 def _table(doc, ex):
@@ -28,6 +44,7 @@ def _paras(doc, text):
 
 
 def build_docx(case: dict, pkg: dict, include_case=True, include_tn=False, author: str = "") -> bytes:
+    case, pkg, author = _clean(dict(case)), _clean(pkg), _clean(author)
     bp, nar = pkg.get("blueprint", {}), pkg.get("narrative", {})
     ex, tn = pkg.get("exhibits", {}), pkg.get("teaching_note", {})
     doc = Document()
@@ -86,9 +103,7 @@ def build_docx(case: dict, pkg: dict, include_case=True, include_tn=False, autho
             for x in tn.get(key, []):
                 doc.add_paragraph(x, style="List Number" if key == "assignment_questions" else "List Bullet")
         doc.add_heading("Session Plan", 2)
-        total = 0
         for seg in tn.get("session_plan", []):
-            total += seg.get("minutes", 0)
             doc.add_heading(f"{seg.get('segment')} ({seg.get('minutes')} min)", 3)
             for q in seg.get("questions", []):
                 doc.add_paragraph(q, style="List Bullet")

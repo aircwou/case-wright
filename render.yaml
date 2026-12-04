@@ -1,0 +1,29 @@
+# Render Blueprint: one free web service built from the Dockerfile.
+# The database is external (see docs/DEPLOYMENT.md); do not add a Render database here.
+services:
+  - type: web
+    name: casewright
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      # Entered by you when the Blueprint is first created.
+      - key: DATABASE_URL
+        sync: false
+      # Your own random value of at least 32 characters. Keep a copy: stored AI keys and
+      # administrator two-factor secrets cannot be read without it.
+      - key: CASEWRIGHT_SECRET
+        sync: false
+      # Copy this value into your external scheduler.
+      - key: CRON_TOKEN
+        generateValue: true
+      - key: CASEWRIGHT_ENV
+        value: production
+      - key: CASEWRIGHT_REGISTRATION
+        value: invite
+      # Proxies in front of the app whose X-Forwarded-For entry is trusted.
+      # Check this after the first deployment (docs/DEPLOYMENT.md).
+      - key: CASEWRIGHT_TRUSTED_PROXY_HOPS
+        value: "1"
+      # Optional, add in the dashboard: RESEND_API_KEY and EMAIL_FROM (email),
+      # CASEWRIGHT_BASE_URL (only for a custom domain).

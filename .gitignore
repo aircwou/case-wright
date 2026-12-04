@@ -1,5 +1,12 @@
 .env
+.env.*
+!.env.example
 data/
 __pycache__/
 .venv/
 .pytest_cache/
+*.db
+*.db-*
+*.bak
+local-docs/
+.worktrees/

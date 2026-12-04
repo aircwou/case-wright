@@ -57,13 +57,17 @@ SPEC = {
     "limit_scans_per_user_day": (lambda: 5, _count),
     "limit_scans_global_day": (lambda: 30, _count),
     "limit_source_reads_per_user_day": (lambda: 30, _count),
+    "limit_source_reads_global_day": (lambda: 100, _count),
 }
 
 
 def get(name: str):
     default, _ = SPEC[name]  # KeyError for unknown names: a programming error
     row = db.q1("SELECT value FROM settings WHERE key=?", (name,))
-    return db.loads(row["value"], default()) if row else default()
+    value = db.loads(row["value"], default()) if row else default()
+    if name == "registration_mode" and value == "domain" and not config.domain_registration_allowed():
+        return "invite"  # a saved or default "domain" must not open registration by itself
+    return value
 
 
 def all() -> dict:

@@ -6,7 +6,7 @@ from . import db
 
 
 def _hash(code: str) -> str:
-    return hashlib.sha256(code.strip().encode()).hexdigest()
+    return hashlib.sha256(code.strip().encode("utf-8", "surrogatepass")).hexdigest()
 
 
 def _public(r: dict) -> dict:

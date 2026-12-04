@@ -33,7 +33,7 @@ upload confidential or personal data. AI output can be wrong: review every case 
 
 ```bash
 pip install -r requirements.txt
-cp .env.example .env    # without an AI provider the app runs in demo mode
+cp .env.example .env    # set CASEWRIGHT_SECRET; without an AI provider the app runs in demo mode
 python -m uvicorn backend.app:app --host 127.0.0.1 --port 8000
 python -m backend.admin_cli create-admin --email you@university.edu   # in a second terminal
 ```

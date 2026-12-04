@@ -3,12 +3,13 @@ import codecs
 import io
 import re
 import secrets
+import threading
 import zipfile
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import BinaryIO
 from urllib.parse import urlsplit, urlunsplit
-
-from bs4 import BeautifulSoup
+from xml.parsers import expat
 
 from . import config, fetch
 
@@ -16,8 +17,9 @@ MAX_CHARS = 120_000  # ~30k tokens; plenty for one news story or report
 MAX_REF = 500        # also used for titles; matches limits.CaseIn
 MAX_URL = 2000
 MAX_HTML_BYTES = 5_000_000
-MAX_DOCX_BYTES = 60_000_000     # everything inside the .docx, decompressed
-MAX_DOCX_XML_BYTES = 20_000_000  # the parts that have to be parsed
+MAX_DOCX_BYTES = 60_000_000    # everything inside the .docx, decompressed (as the file declares it)
+MAX_DOCX_XML_BYTES = 5_000_000  # the XML actually read, counted while decompressing
+MAX_DOCX_ELEMENTS = 300_000
 MAX_DOCX_PARTS = 2000
 
 
@@ -26,27 +28,158 @@ class IngestError(Exception):
 
 
 def _clean(text: str) -> str:
-    text = re.sub(r"\r", "", text)
+    text = re.sub(r"[\x00-\x08\x0b\x0e-\x1f\r]", "", text)
     text = re.sub(r"[ \t]+", " ", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
 
 
+_SKIPPED = frozenset(("script", "style", "noscript", "nav", "footer", "header", "aside", "form", "svg", "iframe"))
+_PARAGRAPHS = frozenset(("h1", "h2", "h3", "p", "li", "td"))
+_VOID = frozenset(("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source",
+                   "track", "wbr"))
+_MAX_DEPTH = 1000
+_MAX_TAG_CHARS = 50_000   # a longer tag is dropped unread: its attributes would use far more memory than the page
+_MAX_TAGS = 300_000       # reading stops here (real articles have a few thousand)
+
+
+# Where a start tag ends: the first ">" that is not inside a quoted value. The alternatives never overlap,
+# so a failed match cannot backtrack badly. It is only ever tried on a window of _MAX_TAG_CHARS.
+_TAG = re.compile(r"""<(?:[^=>]+(?![^=>])|=\s*"[^"]*"|=\s*'[^']*'|=(?!\s*(?:"[^"]*"|'[^']*')))*>""")
+
+
+class _EnoughTags(Exception):
+    pass
+
+
+class _Collected:
+    """Text found inside one candidate root. Everything it holds is capped at about MAX_CHARS."""
+
+    def __init__(self):
+        self.paragraphs, self.size = [], 0
+        self._buf, self._buf_size = [], 0
+        self.raw, self._raw_size = [], 0
+
+    def add(self, piece: str, in_paragraph: bool) -> None:
+        if self._raw_size <= MAX_CHARS:
+            self.raw.append(piece[:MAX_CHARS])
+            self._raw_size += len(self.raw[-1]) + 1
+        if in_paragraph and self.size + self._buf_size <= MAX_CHARS:
+            self._buf.append(piece[:MAX_CHARS])
+            self._buf_size += len(self._buf[-1]) + 1
+
+    def flush(self) -> None:
+        if self._buf:
+            p = " ".join(self._buf)
+            self._buf, self._buf_size = [], 0
+            if len(p) > 30 or p.endswith(":"):
+                self.paragraphs.append(p)
+                self.size += len(p) + 2
+
+    def text(self) -> str:
+        self.flush()
+        return "\n\n".join(self.paragraphs) if self.paragraphs else "\n".join(self.raw)
+
+
+class _PageText(HTMLParser):
+    """Reads a page in one pass without building a tree: each piece of text is kept at most once
+    per candidate root, so deeply nested or unclosed tags cost nothing extra."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.stack: list[str] = []
+        self.open: dict[str, int] = {}
+        self.skipping = self.in_paragraph = 0
+        self.og_title = None
+        self.title: list[str] = []
+        self.title_state = 0                      # 0 not seen, 1 inside, 2 done
+        self.root_depth: dict[str, int] = {}      # "article"/"main" -> where the first one is on the stack
+        self.found = {"all": _Collected()}
+        self.active = [self.found["all"]]
+        self.tags = 0
+
+    def parse_starttag(self, i):
+        # The standard parser's own matching uses memory many times the size of a long tag, so
+        # a long one is stepped over before it gets that far.
+        if len(self.rawdata) - i > _MAX_TAG_CHARS and not _TAG.match(self.rawdata, i, i + _MAX_TAG_CHARS):
+            end = self.rawdata.find(">", i + _MAX_TAG_CHARS)
+            return end + 1 if end >= 0 else len(self.rawdata)
+        return super().parse_starttag(i)
+
+    def _flush(self) -> None:
+        for c in self.active:
+            c.flush()
+
+    def handle_starttag(self, tag, attrs):
+        self.tags += 1
+        if self.tags > _MAX_TAGS:
+            raise _EnoughTags
+        if tag == "meta":
+            if self.og_title is None:
+                a = dict(attrs)
+                if a.get("property") == "og:title":
+                    self.og_title = a.get("content") or ""
+            return
+        if tag in _PARAGRAPHS:
+            self._flush()
+        if tag in _VOID:
+            return
+        # Past the depth limit only the first of each skipped element still has to be tracked.
+        if len(self.stack) >= _MAX_DEPTH and not (tag in _SKIPPED and not self.open.get(tag)):
+            return
+        if tag == "title" and not self.title_state:
+            self.title_state = 1
+        if tag in ("article", "main") and tag not in self.found and not self.skipping:
+            self.found[tag] = _Collected()
+            self.active.append(self.found[tag])
+            self.root_depth[tag] = len(self.stack)
+        self.stack.append(tag)
+        self.open[tag] = self.open.get(tag, 0) + 1
+        self.skipping += tag in _SKIPPED
+        self.in_paragraph += tag in _PARAGRAPHS
+
+    def handle_endtag(self, tag):
+        if not self.open.get(tag):
+            return
+        while True:
+            closed = self.stack.pop()
+            self.open[closed] -= 1
+            if closed in _PARAGRAPHS:
+                self._flush()
+                self.in_paragraph -= 1
+            self.skipping -= closed in _SKIPPED
+            if closed == "title" and self.title_state == 1:
+                self.title_state = 2
+            if self.root_depth.get(closed) == len(self.stack):
+                del self.root_depth[closed]
+                self.found[closed].flush()
+                self.active.remove(self.found[closed])
+            if closed == tag:
+                return
+
+    def handle_data(self, data):
+        if self.title_state == 1 and self.open.get("title"):
+            if sum(map(len, self.title)) < MAX_REF:
+                self.title.append(data[:MAX_REF])
+            return
+        if self.skipping or self.open.get("title"):
+            return
+        piece = data.strip()
+        if piece:
+            for c in self.active:
+                c.add(piece, self.in_paragraph > 0)
+
+
 def html_to_text(html: str) -> tuple[str, str]:
-    soup = BeautifulSoup(html, "html.parser")
-    title = ""
-    og = soup.find("meta", property="og:title")
-    if og and og.get("content"):
-        title = og["content"]
-    elif soup.title and soup.title.string:
-        title = soup.title.string
-    for tag in soup(["script", "style", "noscript", "nav", "footer", "header", "aside", "form", "svg", "iframe"]):
-        tag.decompose()
-    root = soup.find("article") or soup.find("main") or soup.body or soup
-    paras = [p.get_text(" ", strip=True) for p in root.find_all(["h1", "h2", "h3", "p", "li", "td"])]
-    paras = [p for p in paras if len(p) > 30 or p.endswith(":")]
-    text = "\n\n".join(paras) if paras else root.get_text("\n", strip=True)
-    return title.strip(), _clean(text)
+    page = _PageText()
+    try:
+        page.feed(html)
+        page.close()
+    except _EnoughTags:
+        pass
+    root = page.found.get("article") or page.found.get("main") or page.found["all"]
+    title = page.og_title or "".join(page.title)
+    return title.strip(), _clean(root.text()[:MAX_CHARS * 2])
 
 
 def _short_ref(url: str) -> str:
@@ -106,56 +239,176 @@ def from_pdf(data: bytes) -> str:
     return text[:MAX_CHARS]
 
 
-def _unpack_docx(data: bytes) -> bytes:
-    """Re-pack a .docx, reading every part in small pieces and refusing one that expands too far.
+_WORD_NS = ("http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+            "http://purl.oclc.org/ooxml/wordprocessingml/main")
+_docx_lock = threading.Lock()  # one Word file is parsed at a time
 
-    The sizes written inside a zip file can be false, so the parser is only ever given a copy
-    built from the bytes actually counted here."""
-    too_big = IngestError("That Word file is too large once opened. Please remove large pictures or "
-                          "split the document, then try again.")
-    out = io.BytesIO()
-    total = xml_total = 0
-    with zipfile.ZipFile(io.BytesIO(data)) as src, zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as dst:
-        parts = src.infolist()
-        if len(parts) > MAX_DOCX_PARTS:
-            raise too_big
-        for info in parts:
-            # other compression methods cannot be decompressed in bounded pieces
-            if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
-                raise ValueError("unsupported compression")
-            is_xml = not info.filename.lower().endswith(
-                (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".emf", ".wmf"))
-            body = bytearray()
-            with src.open(info) as f:
-                while chunk := f.read(65536):
-                    body += chunk
-                    total += len(chunk)
-                    xml_total += len(chunk) if is_xml else 0
-                    if total > MAX_DOCX_BYTES or xml_total > MAX_DOCX_XML_BYTES:
-                        raise too_big
-            dst.writestr(info.filename, bytes(body))
-    return out.getvalue()
+
+class _EnoughText(Exception):
+    pass
+
+
+def _too_big() -> IngestError:
+    return IngestError("That Word file is too large once opened. Please remove large pictures or "
+                       "split the document, then try again.")
+
+
+def _parse_part(archive: zipfile.ZipFile, name: str, start, end=None, chars=None) -> None:
+    """Feed one XML part to a streaming parser, counting the bytes actually decompressed (the sizes
+    written inside a zip file can be false) and the elements. The part is chosen by what points to
+    it, never by its file name, so every XML part read is subject to the same limits."""
+    info = archive.getinfo(name)
+    # other compression methods cannot be decompressed in bounded pieces
+    if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+        raise ValueError("unsupported compression")
+    parser = expat.ParserCreate(namespace_separator=" ")
+    parser.buffer_text = True
+    elements = total = 0
+
+    def on_start(tag, attrs):
+        nonlocal elements
+        elements += 1
+        if elements > MAX_DOCX_ELEMENTS:
+            raise _too_big()
+        start(tag, attrs)
+
+    def refuse_doctype(*_):
+        raise ValueError("a Word file has no document type declaration")
+
+    parser.StartElementHandler = on_start
+    parser.StartDoctypeDeclHandler = refuse_doctype
+    if end:
+        parser.EndElementHandler = end
+    if chars:
+        parser.CharacterDataHandler = chars
+    with archive.open(info) as f:
+        while chunk := f.read(65536):
+            total += len(chunk)
+            if total > MAX_DOCX_XML_BYTES:
+                raise _too_big()
+            parser.Parse(chunk, False)
+    parser.Parse(b"", True)
+
+
+def _main_part(archive: zipfile.ZipFile) -> str:
+    targets = []
+
+    def start(tag, attrs):
+        if attrs.get("Type", "").endswith("/officeDocument"):
+            targets.append(attrs.get("Target", "").lstrip("/"))
+
+    if "_rels/.rels" in archive.namelist():
+        _parse_part(archive, "_rels/.rels", start)
+    return targets[0] if targets else "word/document.xml"
+
+
+class _DocumentText:
+    """Collects paragraphs, then table rows as "cell | cell", from the main part of a .docx."""
+    # content that is not part of the visible body text
+    SKIP = ("txbxContent", "Fallback", "del", "moveFrom")
+
+    def __init__(self):
+        self.paragraphs, self.rows = [], []
+        self.size = 0
+        self.skip = self.tables = self.runs = 0
+        self.in_text = False
+        self.para: list[str] = []
+        self.cell: list[str] = []
+        self.row: list[str] = []
+
+    @staticmethod
+    def _name(tag: str) -> str:
+        ns, _, name = tag.rpartition(" ")
+        return name if ns in _WORD_NS or name == "Fallback" else ""
+
+    def _add(self, text: str) -> None:
+        self.para.append(text)
+        self.size += len(text)
+        if self.size > MAX_CHARS:
+            raise _EnoughText
+
+    def start(self, tag, attrs):
+        name = self._name(tag)
+        if name in self.SKIP:
+            self.skip += 1
+        if self.skip:
+            return
+        if name == "t":
+            self.in_text = True
+        elif name == "r":
+            self.runs += 1
+        elif name in ("tab", "br", "cr") and self.runs:
+            self._add("\t" if name == "tab" else "\n")
+        elif name == "noBreakHyphen" and self.runs:
+            self._add("-")
+        elif name == "tbl":
+            self.tables += 1
+        elif name == "tr" and self.tables == 1:
+            self.row = []
+        elif name == "tc" and self.tables == 1:
+            self.cell = []
+
+    def end(self, tag):
+        name = self._name(tag)
+        if self.skip:
+            self.skip -= name in self.SKIP
+            return
+        if name == "t":
+            self.in_text = False
+        elif name == "r":
+            self.runs -= 1
+        elif name == "p":
+            self.finish_paragraph()
+        elif name == "tbl":
+            self.tables -= 1
+        elif name == "tc" and self.tables == 1:
+            self.row.append("\n".join(self.cell).strip())
+            self.cell = []
+        elif name == "tr" and self.tables == 1:
+            self.finish_row()
+
+    def finish_paragraph(self) -> None:
+        text = "".join(self.para)
+        self.para = []
+        if self.tables:
+            self.cell.append(text)
+        elif text.strip():
+            self.paragraphs.append(text)
+
+    def finish_row(self) -> None:
+        if self.cell:
+            self.row.append("\n".join(self.cell).strip())
+        if self.row:
+            self.rows.append(" | ".join(self.row))
+            self.size += 3 * len(self.row)
+        self.row, self.cell = [], []
+
+    def chars(self, data):
+        if self.in_text and not self.skip:
+            self._add(data)
 
 
 def from_docx(data: bytes) -> str:
-    import docx
-    from docx.table import _Cell
+    """The text of a .docx. Only the main text part is decompressed, in small pieces, and read by a
+    streaming parser; pictures and other parts are never opened."""
+    doc = _DocumentText()
     try:
-        d = docx.Document(io.BytesIO(_unpack_docx(data)))
-        parts = [p.text for p in d.paragraphs if p.text.strip()]
-        size = sum(map(len, parts))
-        for t in d.tables:
-            # Walk the cells in the file; row.cells repeats merged cells as often as the file claims.
-            for tr in t._tbl.tr_lst:
-                if size > MAX_CHARS:
-                    break
-                parts.append(" | ".join(_Cell(tc, t).text.strip() for tc in tr.tc_lst))
-                size += len(parts[-1]) + 1
+        if data.count(b"PK\x01\x02") > MAX_DOCX_PARTS:  # before any per-part objects are made
+            raise _too_big()
+        with _docx_lock, zipfile.ZipFile(io.BytesIO(data)) as archive:
+            parts = archive.infolist()
+            if len(parts) > MAX_DOCX_PARTS or sum(i.file_size for i in parts) > MAX_DOCX_BYTES:
+                raise _too_big()
+            try:
+                _parse_part(archive, _main_part(archive), doc.start, doc.end, doc.chars)
+            except _EnoughText:
+                doc.finish_paragraph()
+                doc.finish_row()
     except IngestError:
         raise
     except Exception:
         raise IngestError("We couldn't open that Word file. Please save it as .docx and try again.")
-    return _clean("\n\n".join(parts))[:MAX_CHARS]
+    return _clean("\n\n".join(doc.paragraphs + doc.rows))[:MAX_CHARS]
 
 
 def from_txt(data: bytes) -> str:

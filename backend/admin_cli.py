@@ -81,19 +81,18 @@ def _show_totp(secret: str, email: str) -> None:
 
 
 def create_admin(args) -> None:
-    email = args.email
-    if len(email) > 200 or not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+    email = auth.normalise_email(args.email)
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
         raise CliError("Please give a valid email address.")
     existing = _user(email)
-    password = _new_password(args.password_stdin, email) if args.password_stdin or not existing else None
+    # Always a new password, also for an existing account: someone else may have registered this address.
+    password = _new_password(args.password_stdin, email)
     name = (args.name or "").strip()[:120]
     with db.tx():
         if existing:
             uid = existing["id"]
             db.ex("UPDATE users SET role='admin', disabled=0, name=? WHERE id=?", (name or existing["name"], uid))
-            if password:
-                auth.set_password(uid, password)
-            auth.end_all_sessions(uid)
+            auth.set_password(uid, password)  # also ends every session
         else:
             uid = db.new_id()
             db.ex("INSERT INTO users (id,email,name,password_hash,created_at,role) VALUES (?,?,?,?,?,'admin')",
@@ -102,9 +101,8 @@ def create_admin(args) -> None:
         security.audit("admin.cli.create_admin", actor=ACTOR, target=email, detail={"existing_account": bool(existing)})
     where = "the PostgreSQL database in DATABASE_URL" if db.backend() == "postgres" else f"SQLite file {config.DB_PATH}"
     print(f"{email} is now an administrator in {where}.")
-    if existing and not password:
-        print("The account keeps its current password. If you did not create this account yourself, run the command "
-              "again with --password-stdin to replace the password.")
+    if existing:
+        print("The account already existed. Its password has been replaced and it was signed out everywhere.")
     _show_totp(secret, email)
 
 

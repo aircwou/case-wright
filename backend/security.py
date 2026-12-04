@@ -1,5 +1,6 @@
 """Security helpers shared by the routes. Owned by the accounts-and-security developer."""
 import ipaddress
+import logging
 import math
 import os
 import threading
@@ -10,9 +11,13 @@ from urllib.parse import urlsplit
 
 from fastapi import Cookie, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers, MutableHeaders
+from starlette.requests import HTTPConnection
 
-from . import auth, config, db, settings, usage
+from . import auth, config, db, limits, settings, usage
+
+log = logging.getLogger("casewright.security")
 
 ADMIN_COOKIE = "cw_admin"
 REAUTH_SECONDS = 5 * 60
@@ -23,8 +28,10 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
 _UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 _MAX_KEYS = 20_000
+_KNOWN_SECONDS = 30 * 86400
 
 _hits: dict[str, deque] = {}  # key -> times at which each counted attempt expires
+_known: dict[tuple[str, str], float] = {}  # (account, address) that signed in -> until when it is remembered
 _hits_lock = threading.Lock()
 
 
@@ -62,6 +69,17 @@ def _origin_allowed(headers: Headers) -> bool:
     return urlsplit(origin).scheme.lower() == base.scheme.lower() and parts == _origin_parts(config.BASE_URL)
 
 
+async def _refuse_unsigned(scope) -> JSONResponse | None:
+    """401 unless the request carries a live user session (the route still applies its own checks)."""
+    conn = HTTPConnection(scope)
+    token = auth.request_token(conn.cookies.get("cw_session"), conn.headers.get("authorization"))
+    if not token:
+        return JSONResponse({"detail": "Please sign in."}, 401)
+    if not await run_in_threadpool(auth.session_for, token):
+        return JSONResponse({"detail": "Your session has expired. Please sign in again."}, 401)
+    return None
+
+
 class _SecurityMiddleware:
     def __init__(self, app):
         self.app = app
@@ -87,6 +105,11 @@ class _SecurityMiddleware:
         if scope["method"] in _UNSAFE_METHODS and not _origin_allowed(Headers(scope=scope)):
             refused = JSONResponse({"detail": "This request came from another website and was refused."}, 403)
             return await refused(scope, receive, send_with_headers)
+        if scope["method"] == "POST" and scope["path"].rstrip("/") == limits.UPLOAD_PATH:
+            # Checked here, before the body is read: an upload is large and nobody anonymous may send one.
+            refusal = await _refuse_unsigned(scope)
+            if refusal:
+                return await refusal(scope, receive, send_with_headers)
         try:
             await self.app(scope, receive, send_with_headers)
         except Exception:
@@ -119,10 +142,15 @@ def client_ip(request: Request) -> str:
         hops = int(os.getenv("CASEWRIGHT_TRUSTED_PROXY_HOPS", "0") or 0)
     except ValueError:
         hops = 0
-    if hops <= 0:
-        return peer
     chain = [p.strip() for p in ",".join(request.headers.getlist("x-forwarded-for")).split(",") if p.strip()]
+    if hops <= 0:
+        if chain and config.is_production():
+            _warn_proxy("A proxy is forwarding requests but CASEWRIGHT_TRUSTED_PROXY_HOPS is 0: all users "
+                        "share one address for rate limits.")
+        return peer
     if len(chain) < hops:
+        _warn_proxy("CASEWRIGHT_TRUSTED_PROXY_HOPS is higher than the number of forwarded addresses: all users "
+                    "may share one address for rate limits.")
         return peer
     try:
         return str(ipaddress.ip_address(chain[-hops]))
@@ -130,15 +158,47 @@ def client_ip(request: Request) -> str:
         return peer
 
 
-def rate_limit(key: str, limit: int, window_seconds: float) -> None:
-    """Count one attempt for `key`; raise 429 once more than `limit` happen within the window."""
+_warned: set[str] = set()
+
+
+def _warn_proxy(message: str) -> None:
+    if message not in _warned:  # once per process
+        _warned.add(message)
+        log.warning("%s See step 7 of the free hosting guide in docs/DEPLOYMENT.md.", message)
+
+
+def ip_key(request: Request) -> str:
+    """The address as used in rate limits. One IPv6 subscriber controls a whole /64, so those are
+    counted together."""
+    address = client_ip(request)
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return address
+    if ip.version == 6:
+        if ip.ipv4_mapped:
+            return str(ip.ipv4_mapped)
+        return str(ipaddress.IPv6Network((int(ip) >> 64 << 64, 64)))
+    return str(ip)
+
+
+def _make_room(now: float) -> None:
+    """Bound the memory an attacker can use: drop expired keys, then those with the fewest attempts,
+    so that inventing many keys does not wipe a count that is close to its limit."""
+    for k in [k for k, v in _hits.items() if not v or v[-1] <= now]:
+        del _hits[k]
+    if len(_hits) >= _MAX_KEYS:
+        for k in sorted(_hits, key=lambda k: len(_hits[k]))[:max(1, _MAX_KEYS // 10)]:
+            del _hits[k]
+
+
+def rate_limit(key: str, limit: int, window_seconds: float) -> float:
+    """Count one attempt for `key`; raise 429 once more than `limit` happen within the window.
+    Returns a ticket that rate_refund() accepts, for limits that only count failures."""
     now = time.monotonic()
     with _hits_lock:
-        if key not in _hits and len(_hits) >= _MAX_KEYS:  # bound the memory an attacker can use
-            for k in [k for k, v in _hits.items() if not v or v[-1] <= now]:
-                del _hits[k]
-            while len(_hits) >= _MAX_KEYS:
-                del _hits[next(iter(_hits))]
+        if key not in _hits and len(_hits) >= _MAX_KEYS:
+            _make_room(now)
         hits = _hits.setdefault(key, deque())
         while hits and hits[0] <= now:
             hits.popleft()
@@ -147,11 +207,69 @@ def rate_limit(key: str, limit: int, window_seconds: float) -> None:
             raise HTTPException(429, "Too many attempts. Please wait a little and try again.",
                                 headers={"Retry-After": str(wait)})
         hits.append(now + window_seconds)
+        return now + window_seconds
+
+
+def rate_refund(key: str, ticket: float) -> None:
+    """Take back one counted attempt (it turned out to be a success)."""
+    with _hits_lock:
+        try:
+            _hits[key].remove(ticket)
+        except (KeyError, ValueError):
+            pass
+
+
+def remember_signin(account: str, address: str) -> None:
+    with _hits_lock:
+        _known.pop((account, address), None)
+        while len(_known) >= _MAX_KEYS:
+            del _known[next(iter(_known))]
+        _known[(account, address)] = time.monotonic() + _KNOWN_SECONDS
+
+
+def recent_signin(account: str, address: str) -> bool:
+    """Has this account signed in successfully from this address lately? Such an address is not held
+    back by the account-wide limit, which strangers can fill."""
+    with _hits_lock:
+        return _known.get((account, address), 0) > time.monotonic()
 
 
 def reset_rate_limits() -> None:
     with _hits_lock:
         _hits.clear()
+        _known.clear()
+
+
+# --------------------------------------------------------------------------- slow work
+
+# Source reads, scans and AI revisions run for a long time in the same thread pool that serves
+# every other request, so only a few of each group may run at once.
+SLOTS_TOTAL = 4
+SLOTS_PER_USER = 1
+_busy: dict[str, dict[str, int]] = {}
+_busy_lock = threading.Lock()
+
+
+@contextmanager
+def slow_slot(group: str, user_id: str):
+    """`with slow_slot("read", uid):` refuses at once (429 for this user, 503 for the server) instead
+    of letting slow requests pile up."""
+    with _busy_lock:
+        users = _busy.setdefault(group, {})
+        if users.get(user_id, 0) >= SLOTS_PER_USER:
+            raise HTTPException(429, "Please wait until your previous request has finished, then try again.",
+                                headers={"Retry-After": "10"})
+        if sum(users.values()) >= SLOTS_TOTAL:
+            raise HTTPException(503, "The server is busy. Please try again in a minute.",
+                                headers={"Retry-After": "30"})
+        users[user_id] = users.get(user_id, 0) + 1
+    try:
+        yield
+    finally:
+        with _busy_lock:
+            users[user_id] -= 1
+            if not users[user_id]:
+                del users[user_id]
 
 
 # --------------------------------------------------------------------------- usage quotas
@@ -161,7 +279,7 @@ _QUOTAS = {
     "case": ("limit_cases_per_user_day", "limit_cases_global_day", "new cases"),
     "refine": ("limit_refines_per_user_day", "limit_refines_global_day", "AI revisions"),
     "scan": ("limit_scans_per_user_day", "limit_scans_global_day", "manual scans"),
-    "source_read": ("limit_source_reads_per_user_day", None, "source readings"),
+    "source_read": ("limit_source_reads_per_user_day", "limit_source_reads_global_day", "source readings"),
 }
 
 

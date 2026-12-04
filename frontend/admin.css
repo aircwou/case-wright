@@ -21,6 +21,9 @@ table.list td.wrap { overflow-wrap: anywhere; min-width: 160px; }
 .order { list-style: none; margin: 0 0 8px; padding: 0; }
 .order li { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .order li span:first-child { flex: 1; overflow-wrap: anywhere; }
+.jobs { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); margin-bottom: 20px; }
+.jobs .card { margin: 0; }
+.jobs select { width: 100%; }
 .inline { display: flex; gap: 10px; align-items: center; font-weight: 500; margin-bottom: 10px; }
 .inline input { width: 18px; height: 18px; flex: none; }
 .warn { background: var(--warn-soft); color: #78350f; border-radius: 10px; padding: 10px 14px; margin-bottom: 16px; font-size: .92rem; }

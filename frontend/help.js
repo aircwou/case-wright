@@ -94,6 +94,7 @@ window.HELP = [
       <li>Create the first administrator with the command line tool (see <code>docs/DEPLOYMENT.md</code>). It shows a two-factor secret for your authenticator app.</li>
       <li>Open the <a href="/admin">admin panel</a> and sign in with your email, password and six-digit code.</li>
       <li>Add an AI provider (for example OpenRouter or Google Gemini), enter its key and model, use <b>Test connection</b>, and put it in the writing order.</li>
+      <li>Optional: set a <b>daily request limit</b> so the next provider takes over before one runs out, and give a step (such as writing the case text) its own provider order.</li>
     </ol>
     <p>Changes apply to the next AI call, without a restart. Until a provider is set up, Casewright runs in <b>demo mode</b> with sample content.</p>
     <h2>People</h2>

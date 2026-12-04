@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
-from .. import (auth, config, crypto, db, fetch, invites, provider_store, providers, security, settings,
+from .. import (auth, budgets, config, crypto, db, fetch, invites, provider_store, providers, security, settings,
                 totp)
 
 log = logging.getLogger("casewright.admin")
@@ -186,6 +186,7 @@ class ProviderChanges(_In):
     enabled: StrictBool = True
     max_input_chars: StrictInt | None = None
     max_output_tokens: StrictInt | None = None
+    daily_limit: StrictInt | None = None
 
 
 class ProviderNew(ProviderChanges):
@@ -229,7 +230,9 @@ def _provider_detail(provider: dict, data: dict) -> dict:
 
 
 def _provider_list() -> dict:
-    return {"presets": provider_store.presets(), "providers": provider_store.list_providers()}
+    listed = [{**p, **budgets.status(p["id"])} for p in provider_store.list_providers()]
+    return {"presets": provider_store.presets(), "providers": listed, "routes": settings.get("job_routes"),
+            "jobs": [{"id": job, "label": label} for job, label in settings.JOBS.items()]}
 
 
 @router.get("/api/admin/providers")
@@ -253,7 +256,7 @@ def create_provider(body: ProviderNew, request: Request, admin: dict = Recent):
 @router.put("/api/admin/providers/order")
 def order_providers(body: OrderIn, request: Request, admin: dict = Recent):
     try:
-        provider_store.set_order(body.task, body.ids)
+        provider_store.set_order(body.task, body.ids, admin["id"])
     except ValueError as e:
         raise HTTPException(400, str(e))
     _audit("provider.order", request, admin, body.task, {"ids": body.ids[:50]})

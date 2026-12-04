@@ -7,7 +7,7 @@ import logging
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
-from . import config, crypto, db
+from . import config, crypto, db, settings
 
 log = logging.getLogger("casewright.providers")
 
@@ -44,6 +44,7 @@ def _public(r: dict) -> dict:
     out = {k: r[k] for k in ("id", "name", "kind", "base_url", "model_writing", "model_screening", "writing_priority",
                              "screening_priority", "key_last4", "max_input_chars", "max_output_tokens",
                              "last_test_at", "last_test_error", "created_at", "updated_at")}
+    out["daily_limit"] = settings.get("provider_budgets").get(r["id"])
     out["enabled"] = bool(r["enabled"])
     out["has_key"] = bool(r["api_key_enc"])
     out["last_test_ok"] = None if r["last_test_ok"] is None else bool(r["last_test_ok"])
@@ -132,19 +133,37 @@ def _last4(key: str) -> str:
     return key[-4:] if len(key) >= 12 else ""
 
 
+def _save_limit(pid: str, limit: int | None) -> None:
+    budgets = settings.get("provider_budgets")
+    budgets.pop(pid, None)
+    if limit is not None:
+        budgets[pid] = limit
+    settings.update({"provider_budgets": budgets})
+
+
 def create_provider(data: dict) -> dict:
+    data = dict(data)
+    limit = _opt_int(data, "daily_limit", None, 1, 1_000_000)
+    data.pop("daily_limit", None)
     row = _validated(data, {})
     pid, t = db.new_id(), db.now()
     key = _key_value(data.get("api_key") or "")
     row.update(id=pid, api_key_enc=crypto.encrypt(key, _context(pid, row["base_url"])) if key else None,
                key_last4=_last4(key), created_at=t, updated_at=t)
     db.ex(f"INSERT INTO ai_providers ({','.join(row)}) VALUES ({','.join('?' * len(row))})", tuple(row.values()))
+    if limit is not None:
+        _save_limit(pid, limit)
     return get_provider(pid)
 
 
 def update_provider(pid: str, data: dict) -> dict:
     """api_key absent or None keeps the stored key; "" removes it; any other value replaces it.
-    Changing the address of a provider that has a key requires entering the key again."""
+    Changing the address of a provider that has a key requires entering the key again.
+    daily_limit absent keeps the limit; None removes it."""
+    data = dict(data)
+    set_limit = "daily_limit" in data
+    limit = _opt_int(data, "daily_limit", None, 1, 1_000_000)
+    data.pop("daily_limit", None)
     with db.tx() as c:
         cur = c.q1("SELECT * FROM ai_providers WHERE id=?", (pid,))
         if not cur:
@@ -161,17 +180,36 @@ def update_provider(pid: str, data: dict) -> dict:
             row.update(last_test_at=None, last_test_ok=None, last_test_error="")
         row["updated_at"] = db.now()
         c.execute(f"UPDATE ai_providers SET {', '.join(k + '=?' for k in row)} WHERE id=?", (*row.values(), pid))
+    if set_limit:
+        _save_limit(pid, limit)
     return get_provider(pid)
 
 
 def delete_provider(pid: str) -> bool:
-    return db.ex("DELETE FROM ai_providers WHERE id=?", (pid,)) > 0
+    if not db.ex("DELETE FROM ai_providers WHERE id=?", (pid,)):
+        return False
+    _save_limit(pid, None)
+    routes = settings.get("job_routes")
+    settings.update({"job_routes": {job: [i for i in ids if i != pid] for job, ids in routes.items()}})
+    return True
 
 
-def set_order(task: str, ids: list[str]) -> None:
-    """Make `ids` the ordered list for a task; providers not listed stop being used for it."""
+def _set_job_order(job: str, ids: list[str], actor_id: str) -> None:
+    kinds = {r["id"]: r["kind"] for r in db.q("SELECT id, kind FROM ai_providers")}
+    if len(set(ids)) != len(ids) or not set(ids) <= set(kinds):
+        raise ValueError("The provider list contains an unknown or repeated provider.")
+    if any(kinds[i] == "groq" for i in ids):
+        raise ValueError("Groq is only used for news screening.")
+    settings.update({"job_routes": {**settings.get("job_routes"), job: ids}}, actor_id)
+
+
+def set_order(task: str, ids: list[str], actor_id: str = "") -> None:
+    """Make `ids` the ordered list for a task or a case-writing job. For writing and screening,
+    providers not listed stop being used; for a job, an empty list means "use the writing order"."""
+    if task in settings.JOBS:
+        return _set_job_order(task, ids, actor_id)
     if task not in TASKS:
-        raise ValueError("task must be writing or screening")
+        raise ValueError("task must be writing, screening or one of: " + ", ".join(settings.JOBS))
     column = f"{task}_priority"
     with db.tx() as c:
         known = {r["id"] for r in c.q("SELECT id FROM ai_providers")}
@@ -204,15 +242,40 @@ def has_usable(task: str = "writing") -> bool:
                and not (task == "writing" and r["kind"] == "groq") for r in _usable_rows(task))
 
 
-def chain(task: str) -> list[ProviderConfig]:
-    """Providers to try, in order, with decrypted keys. Unreadable keys are skipped and logged."""
+def _configs(rows: list[dict], task: str) -> list[ProviderConfig]:
     out = []
-    for r in _usable_rows(task):
+    for r in rows:
         try:
             out.append(_config(r, task))
         except crypto.SecretError as e:
             log.error("Provider %s (%s): %s", r["name"], r["id"], e)
     return out
+
+
+def chain(task: str) -> list[ProviderConfig]:
+    """Providers to try, in order, with decrypted keys. Unreadable keys are skipped and logged."""
+    return _configs(_usable_rows(task), task)
+
+
+def chain_of(ids: list[str]) -> list[ProviderConfig]:
+    """The case-writing form of these providers, in this order, leaving out any that are switched
+    off, removed, without a key or without a writing model."""
+    rows = {r["id"]: r for r in db.q("SELECT * FROM ai_providers WHERE enabled=1 AND api_key_enc IS NOT NULL")}
+    return [c for c in _configs([rows[i] for i in ids if i in rows], "writing") if c.model]
+
+
+def sharing_account(pid: str) -> list[str]:
+    """Ids of the providers that use the same key at the same address, this one included. A service
+    counts its limits per account, however many entries (one per model) share it."""
+    accounts = {}
+    for r in db.q("SELECT id, base_url, api_key_enc FROM ai_providers WHERE api_key_enc IS NOT NULL"):
+        try:
+            accounts[r["id"]] = (r["base_url"], crypto.decrypt(r["api_key_enc"], _context(r["id"], r["base_url"])))
+        except crypto.SecretError:
+            pass
+    if pid not in accounts:
+        return [pid]
+    return [i for i, account in accounts.items() if account == accounts[pid]]
 
 
 def config_for(pid: str, task: str = "writing") -> ProviderConfig:

@@ -10,6 +10,14 @@ from . import config, db
 
 REGISTRATION_MODES = ("invite", "domain", "open", "closed")
 DEMO_MODES = ("auto", "on", "off")
+# The steps of case writing that can each have their own provider order.
+JOBS = {
+    "reading": "Reading the source",
+    "planning": "Planning the case",
+    "drafting": "Case text and teaching note",
+    "exhibits": "Stakeholders and exhibits",
+    "checking": "Quality check",
+}
 
 
 def _choice(options):
@@ -38,6 +46,24 @@ def _domains(v):
     return out
 
 
+# These two avoid all(), which this module redefines below.
+def _job_routes(v):
+    if not isinstance(v, dict) or set(v) - set(JOBS):
+        raise ValueError(f"must map these jobs to provider lists: {', '.join(JOBS)}")
+    for ids in v.values():
+        if (not isinstance(ids, list) or len(ids) > 100 or any(not isinstance(i, str) or len(i) > 64 for i in ids)
+                or len(set(ids)) != len(ids)):
+            raise ValueError("each job needs a list of providers without repeats")
+    return {job: ids for job, ids in v.items() if ids}
+
+
+def _provider_budgets(v):
+    if (not isinstance(v, dict) or len(v) > 200 or any(len(str(k)) > 64 for k in v)
+            or any(not isinstance(n, int) or isinstance(n, bool) or not 1 <= n <= 1_000_000 for n in v.values())):
+        raise ValueError("must map providers to a daily limit between 1 and 1000000")
+    return v
+
+
 def _registration_default():
     v = os.getenv("CASEWRIGHT_REGISTRATION", "").strip().lower()
     return v if v in REGISTRATION_MODES else "invite"
@@ -48,6 +74,10 @@ SPEC = {
     "registration_mode": (_registration_default, _choice(REGISTRATION_MODES)),
     "allowed_email_domains": (lambda: [], _domains),
     "demo_mode": (lambda: "auto", _choice(DEMO_MODES)),
+    # Which providers each job tries first (by id); the case writing order is the backup.
+    "job_routes": (lambda: {}, _job_routes),
+    # Requests a provider may be sent in a rolling 24 hours (by id). No entry: no limit.
+    "provider_budgets": (lambda: {}, _provider_budgets),
     # Usage limits, counted over a rolling 24 hours. 0 blocks the action.
     "limit_cases_per_user_day": (lambda: 5, _count),
     "limit_cases_global_day": (lambda: 20, _count),

@@ -16,7 +16,7 @@ SAVES_PER_10_MINUTES = 60
 
 
 def _analysis(text: str, hint: dict) -> dict:
-    return demo.analysis(text, hint) if settings.demo_mode() else ai.analyze_source(text, hint)
+    return demo.analysis(text, hint) if settings.demo_mode() else ai.patiently(lambda: ai.analyze_source(text, hint))
 
 
 @router.post("/api/sources/read")
@@ -148,7 +148,7 @@ def refine(cid: str, body: limits.RefineIn, user=Depends(auth.current_user)):
             new = pkg[body.part]
         else:
             with ai.attribution(user_id=user["id"], case_id=cid):
-                new = ai.refine_part(body.part, pkg[body.part], body.instruction, pkg)
+                new = ai.patiently(lambda: ai.refine_part(body.part, pkg[body.part], body.instruction, pkg))
     pkg[body.part] = new
     title = str(new["title"])[:200] if body.part == "blueprint" and new.get("title") else None
     _store_package(user["id"], cid, db.dumps(pkg), f"AI revision of {body.part}: {body.instruction[:120]}", title)

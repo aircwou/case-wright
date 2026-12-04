@@ -206,7 +206,36 @@ function orderCard(providers, task) {
     h("p", { class: "muted small" }, "The first one is tried first. The next is used when one is limited or unavailable."));
 }
 
-function providerCard(p) {
+/* The providers one step of case writing tries first. */
+function jobCard(providers, job, ids) {
+  const byId = new Map(providers.map((p) => [p.id, p]));
+  const list = ids.map((id) => byId.get(id)).filter(Boolean);
+  const save = async (next) => {
+    await api("/providers/order", { method: "PUT", body: { task: job.id, ids: next } });
+    await render();
+  };
+  const current = () => list.map((p) => p.id);
+  const others = providers.filter((p) => p.kind !== "groq" && !ids.includes(p.id));
+  const add = h("select", { id: "job-" + job.id, "aria-label": "Add a provider for " + job.label },
+    h("option", { value: "" }, "Add a provider…"), others.map((p) => h("option", { value: p.id }, p.name)));
+  add.addEventListener("change", () => { if (add.value) run(add, () => save([...current(), add.value])); });
+  return h("div", { class: "card" }, h("h3", null, job.label),
+    list.length ? h("ol", { class: "order" }, list.map((p, i) => {
+      const up = button("Up", () => {
+        const next = current();
+        [next[i - 1], next[i]] = [next[i], next[i - 1]];
+        return save(next);
+      });
+      const remove = button("Remove", () => save(current().filter((id) => id !== p.id)));
+      up.setAttribute("aria-label", `Move ${p.name} up`);
+      remove.setAttribute("aria-label", `Remove ${p.name} from ${job.label}`);
+      up.hidden = i === 0;
+      return h("li", null, h("span", null, `${i + 1}. ${p.name}`), !p.enabled ? pill("off") : null, !p.has_key ? pill("no key", "failed") : null, up, remove);
+    })) : h("p", { class: "muted small" }, "Uses the case writing order."),
+    others.length ? add : null);
+}
+
+function providerCard(p, steps = []) {
   const test = p.last_test_at === null ? pill("not tested") : p.last_test_ok ? pill("test passed", "ready") : pill("test failed", "failed");
   const row = (label, value) => [h("dt", null, label), h("dd", null, value)];
   return h("div", { class: "card provider" },
@@ -216,7 +245,9 @@ function providerCard(p) {
       row("API key", p.has_key ? (p.key_last4 ? "stored, ends in " + p.key_last4 : "stored") : "none"),
       row("Writing model", p.model_writing || "not set"),
       row("Screening model", p.model_screening || (p.model_writing ? "same as writing" : "not set")),
-      row("Used for", Object.keys(TASKS).filter((t) => p[t + "_priority"] !== null).map((t) => TASKS[t].toLowerCase()).join(", ") || "nothing"),
+      row("Used for", [...Object.keys(TASKS).filter((t) => p[t + "_priority"] !== null).map((t) => TASKS[t]), ...steps].map((t) => t.toLowerCase()).join(", ") || "nothing"),
+      p.used_today === undefined ? null : row("Requests, last 24 hours",
+        number(p.used_today) + (p.limit_in_force ? ` (limit ${number(p.limit_in_force)})` : "")),
       p.last_test_at ? row("Last test", when(p.last_test_at) + (p.last_test_error ? ": " + p.last_test_error : "")) : null),
     h("div", { class: "btns" },
       button("Test connection", async () => {
@@ -239,6 +270,7 @@ function providerCard(p) {
 
 let presets = [];
 let providerCache = [];
+let hasLimits = false;  // false while a server from before daily limits is still running
 
 /* Add (no argument) or edit a provider. The stored key is never sent to the page. */
 function providerForm(p) {
@@ -251,6 +283,7 @@ function providerForm(p) {
   const screening = input("p-screening", { maxlength: 200, value: p ? p.model_screening : "" });
   const maxIn = input("p-maxin", { type: "number", min: 1000, max: 2000000, value: (p && p.max_input_chars) || "" });
   const maxOut = input("p-maxout", { type: "number", min: 256, max: 200000, value: (p && p.max_output_tokens) || "" });
+  const dailyLimit = input("p-daily", { type: "number", min: 1, max: 1000000, value: (p && p.daily_limit) || "" });
   const [forWritingRow, forWriting] = checkbox("p-for-writing", "Use for case writing", p ? p.writing_priority !== null : true);
   const [forScreeningRow, forScreening] = checkbox("p-for-screening", "Use for news screening", p ? p.screening_priority !== null : true);
   const [enabledRow, enabled] = checkbox("p-enabled", "Switched on", p ? p.enabled : false);
@@ -286,6 +319,7 @@ function providerForm(p) {
         enabled: enabled.checked,
         max_input_chars: maxIn.value ? Number(maxIn.value) : null, max_output_tokens: maxOut.value ? Number(maxOut.value) : null,
       };
+      if (hasLimits) body.daily_limit = dailyLimit.value ? Number(dailyLimit.value) : null;
       if (name.value.trim()) body.name = name.value.trim();
       if (kind.value === "custom") body.base_url = url.value.trim();
       if (key.value.trim()) body.api_key = key.value.trim();
@@ -309,6 +343,7 @@ function providerForm(p) {
     field("Writing model", writing, "model ID exactly as the service writes it"),
     field("Screening model", screening, "optional"),
     forWritingRow, forScreeningRow, enabledRow,
+    hasLimits ? field("Daily request limit", dailyLimit, "optional: the next provider is used once this many requests were sent in 24 hours") : null,
     h("details", null, h("summary", null, "Size limits (optional)"),
       field("Longest input, in characters", maxIn), field("Longest reply, in tokens", maxOut)),
     problem,
@@ -320,11 +355,18 @@ async function viewProviders() {
   const data = await api("/providers");
   presets = data.presets;
   providerCache = data.providers;
+  hasLimits = !!data.jobs;
   return [
     h("div", { class: "head" }, h("h1", null, "AI providers"), button("Add provider", async () => providerForm(), "")),
     h("p", { class: "warn" }, "Users' material is sent to these services. Free tiers may keep it or use it for training (Google's unpaid Gemini terms say so, and restrict users in the EEA, UK and Switzerland). Check each service's terms."),
     h("div", { class: "row" }, orderCard(data.providers, "writing"), orderCard(data.providers, "screening")),
-    data.providers.length ? data.providers.map(providerCard) : h("div", { class: "card empty" }, "No provider yet."),
+    data.jobs && data.providers.length ? [
+      h("h2", null, "Order for each step (optional)"),
+      h("p", { class: "muted small" }, "A step tries its own providers first, then the case writing order. For two models from one service, add one entry for each, with the same key. Entries that share a key share the daily count, and the smallest limit applies."),
+      h("div", { class: "jobs" }, data.jobs.map((job) => jobCard(data.providers, job, data.routes[job.id] || []))),
+    ] : null,
+    data.providers.length ? data.providers.map((p) => providerCard(p,
+      (data.jobs || []).filter((job) => (data.routes[job.id] || []).includes(p.id)).map((job) => job.label))) : h("div", { class: "card empty" }, "No provider yet."),
   ];
 }
 

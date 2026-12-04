@@ -25,6 +25,7 @@ Built for faculty with little experience of AI: three steps, big buttons, plain 
 **Administration**
 * Admin panel with two-factor sign-in: AI providers and keys (changeable while running), invitations, users, usage limits, audit log
 * Providers: OpenRouter, Google Gemini, Groq (news screening), other OpenAI-compatible services, or Anthropic
+* Optional provider order for each step of case writing, and daily request limits that switch to the next provider
 
 **Your material goes to third parties.** Sources are sent to the AI services the administrator configures. Do not
 upload confidential or personal data. AI output can be wrong: review every case before teaching it.

@@ -20,7 +20,7 @@ from contextvars import ContextVar
 from dataclasses import replace
 from typing import Callable
 
-from . import config, provider_store, providers, settings
+from . import budgets, config, pacing, provider_store, providers, settings
 
 log = logging.getLogger("casewright.ai")
 
@@ -28,6 +28,8 @@ NOT_SET_UP = ("No AI service is set up for this yet. Please ask the administrato
               "(or to turn on demo mode).")
 # Providers of these kinds are only ever used to screen news.
 SCREENING_ONLY_KINDS = ("groq",)
+# The jobs that are sent the source text.
+SOURCE_JOBS = ("reading", "planning", "drafting", "exhibits", "checking")
 
 
 class AIError(Exception):
@@ -64,15 +66,23 @@ def _env_provider(task: str) -> provider_store.ProviderConfig:
         model=config.SCREEN_MODEL if task == "screening" else config.MODEL, api_key="")
 
 
-def _chain(task: str) -> list[provider_store.ProviderConfig]:
-    """The providers to try for a task, read afresh so that changes apply to the next call."""
+def _chain(task: str, job: str = "") -> list[provider_store.ProviderConfig]:
+    """The providers to try for a task, read afresh so that changes apply to the next call.
+    A case-writing `job` tries its own providers first, then the rest of the writing order."""
+    def allowed(chain):
+        return [p for p in chain if p.kind not in SCREENING_ONLY_KINDS]
+
     def writing():
-        return [p for p in provider_store.chain("writing") if p.kind not in SCREENING_ONLY_KINDS]
+        return allowed(provider_store.chain("writing"))
 
     if task == "screening":
         found = provider_store.chain("screening") or writing()
     else:
         found = writing()
+        if job:
+            first = allowed(provider_store.chain_of(settings.get("job_routes").get(job, [])))
+            taken = {p.id for p in first}
+            found = first + [p for p in found if p.id not in taken]
     if not found and config.has_ai_credentials() and not provider_store.has_usable("writing"):
         found = [_env_provider(task)]
     return found
@@ -83,10 +93,11 @@ def public_info() -> dict:
     names: list[str] = []
     model = config.MODEL
     if not settings.demo_mode():
-        writing = _chain("writing")
-        if writing:
-            model = writing[0].model or writing[0].name
-        for p in writing + _chain("screening"):
+        drafting = _chain("writing", "drafting")
+        if drafting:
+            model = drafting[0].model or drafting[0].name
+        chains = [_chain("writing", job) for job in settings.JOBS] + [_chain("screening")]
+        for p in (p for chain in chains for p in chain):
             if p.name not in names:
                 names.append(p.name)
     return {"model": model, "providers": names}
@@ -112,23 +123,30 @@ def _failure(errors: list[providers.ProviderError]) -> AIError:
     return AIError(f"{last} {advice}", last.kind)
 
 
-def call_json(system: str, user: str, schema: dict, *, task: str = "writing", model: str | None = None,
-              effort: str = "high", max_tokens: int = 32000) -> dict:
+def call_json(system: str, user: str, schema: dict, *, task: str = "writing", job: str = "",
+              model: str | None = None, effort: str = "high", max_tokens: int = 32000) -> dict:
     """One AI call that must return JSON matching `schema`. The pipeline's only route to a model.
-    `task` is "writing" or "screening"; it selects the provider chain. Providers are tried in order.
+    `task` is "writing" or "screening" and `job` one of settings.JOBS; together they select the
+    provider chain. Providers are tried in order, skipping any that has used its daily limit.
     `model` overrides the configured model for Anthropic only (model names differ elsewhere)."""
-    chain = _chain(task)
+    chain = _chain(task, job)
     if not chain:
         raise AIError(NOT_SET_UP, "config")
     who = attributed_to()
     errors: list[providers.ProviderError] = []
-    for cfg in chain:
+    for cfg in pacing.rested_first(chain):
         if model and cfg.kind == "anthropic":
             cfg = replace(cfg, model=model)
         if cfg.max_input_chars and len(system) + len(user) > cfg.max_input_chars:
             errors.append(providers.ProviderError("too_large", f"The material is too long for {cfg.name}."))
             continue
+        wait = budgets.wait_for(cfg.id)
+        if wait is not None:
+            errors.append(providers.ProviderError(
+                "rate_limit", f"{cfg.name} has reached its daily request limit.", retry_after=wait))
+            continue
         adapter = None
+        pacing.wait_turn(cfg)
         try:
             adapter = providers.get_adapter(cfg)
             result = adapter.complete_json(system, user, schema, effort=effort, max_tokens=max_tokens)
@@ -139,6 +157,8 @@ def call_json(system: str, user: str, schema: dict, *, task: str = "writing", mo
             error = providers.ProviderError("unavailable", f"{cfg.name} could not be used.")
         else:
             error = None
+        pacing.finished(cfg, limited=error is not None and error.kind in ("rate_limit", "unavailable"),
+                        retry_after=error.retry_after if error else None)
         if adapter is not None:
             providers.record_attempts(cfg, adapter, task=task, **who)
         if error is None:
@@ -147,6 +167,23 @@ def call_json(system: str, user: str, schema: dict, *, task: str = "writing", mo
         log.warning("AI provider %s: %s (%s)", cfg.name, error.kind, error)
         errors.append(error)
     raise _failure(errors)
+
+
+# Waits before trying again while someone is watching the screen. Longer limits are reported to them.
+INTERACTIVE_WAITS = (8, 20)
+
+
+def patiently(call: Callable[[], dict]) -> dict:
+    """Run an AI call made for a waiting user, sitting out a short limit or outage."""
+    for default in INTERACTIVE_WAITS:
+        try:
+            return call()
+        except AIError as e:
+            wait = default if e.retry_after is None else e.retry_after + 1
+            if e.kind not in ("rate_limit", "unavailable") or wait > max(INTERACTIVE_WAITS) + 1:
+                raise
+            time.sleep(wait)
+    return call()
 
 
 # --------------------------------------------------------------------------- schemas
@@ -281,7 +318,7 @@ the managerial tensions. Suggest the most fitting teaching context: industry, bu
 Strategy, Finance, Operations, HR, Information Systems, Entrepreneurship, Ethics), the protagonist's managerial \
 role (e.g. CEO, CMO, Plant Manager), organisational maturity (Start-up, Scale-up, Established, Mature incumbent, \
 Turnaround), and geography. Rate case_worthiness 0-100 (a rich, current, decision-forcing dilemma scores high)."""
-    return call_json(WRITER_SYSTEM, user, ANALYSIS_SCHEMA, effort="medium", max_tokens=16000)
+    return call_json(WRITER_SYSTEM, user, ANALYSIS_SCHEMA, job="reading", effort="medium", max_tokens=16000)
 
 
 def build_blueprint(source_text: str, analysis: dict, ctx: dict) -> dict:
@@ -303,7 +340,7 @@ a plausible role-holder, and say so in background); the organisation (disguised=
 to disguise it); the decision date; the central dilemma; one crisp decision question the protagonist must answer; \
 2-4 genuinely defensible options with pros and cons; 3-5 measurable learning objectives; the frameworks a \
 professor could apply; a section outline for the case body (5-8 headings); and the courses it fits."""
-    return call_json(WRITER_SYSTEM, user, BLUEPRINT_SCHEMA, effort="high", max_tokens=20000)
+    return call_json(WRITER_SYSTEM, user, BLUEPRINT_SCHEMA, job="planning", effort="high", max_tokens=20000)
 
 
 def write_narrative(source_text: str, analysis: dict, blueprint: dict, ctx: dict) -> dict:
@@ -330,7 +367,7 @@ the blueprint outline (industry background, company history, the situation, the 
 closing that returns to the protagonist and restates the decision without answering it. Refer to exhibits as \
 "Exhibit 1", "Exhibit 2" and so on where numbers would help (up to 5 exhibits). Use plain paragraphs separated \
 by blank lines; no markdown headings inside body text."""
-    return call_json(WRITER_SYSTEM, user, NARRATIVE_SCHEMA, effort="high", max_tokens=48000)
+    return call_json(WRITER_SYSTEM, user, NARRATIVE_SCHEMA, job="drafting", effort="high", max_tokens=48000)
 
 
 def build_exhibits(source_text: str, analysis: dict, blueprint: dict, narrative: dict, ctx: dict) -> dict:
@@ -360,7 +397,7 @@ first; where you must fill gaps, produce realistic, internally consistent number
 are illustrative. Every row must have the same number of cells as `columns`. `kind` is one of: financials, \
 market, operations, customer, competitor, timeline, other. `source` names the source or says "Illustrative, \
 prepared by case writer"."""
-    return call_json(WRITER_SYSTEM, user, EXHIBITS_SCHEMA, effort="high", max_tokens=32000)
+    return call_json(WRITER_SYSTEM, user, EXHIBITS_SCHEMA, job="exhibits", effort="high", max_tokens=32000)
 
 
 def write_teaching_note(blueprint: dict, narrative: dict, exhibits: dict, ctx: dict) -> dict:
@@ -388,7 +425,7 @@ discussion questions, and instructor notes on what to listen for); model answers
 that use the exhibits and show the calculations; a board plan describing how to lay out the whiteboard; a \
 walkthrough of the key quantitative analysis; a possible epilogue (what happened, or how the professor can \
 update it); and a grading rubric with 4-5 criteria."""
-    return call_json(WRITER_SYSTEM, user, TEACHING_SCHEMA, effort="high", max_tokens=48000)
+    return call_json(WRITER_SYSTEM, user, TEACHING_SCHEMA, job="drafting", effort="high", max_tokens=48000)
 
 
 def quality_review(source_text: str, package: dict) -> dict:
@@ -409,7 +446,7 @@ with the source; (5) exhibit arithmetic is internally consistent; (6) exhibits r
 unsupported claims about real people. Give an overall score 0-100, a one-paragraph note on source fidelity, a list \
 of every illustrative (invented) element a professor should know about, and up to 5 concrete improvement \
 suggestions."""
-    return call_json(WRITER_SYSTEM, user, QUALITY_SCHEMA, effort="medium", max_tokens=16000)
+    return call_json(WRITER_SYSTEM, user, QUALITY_SCHEMA, job="checking", effort="medium", max_tokens=16000)
 
 
 PART_SCHEMAS = {
@@ -418,6 +455,9 @@ PART_SCHEMAS = {
     "exhibits": EXHIBITS_SCHEMA,
     "teaching_note": TEACHING_SCHEMA,
 }
+
+
+PART_JOBS = {"blueprint": "planning", "narrative": "drafting", "exhibits": "exhibits", "teaching_note": "drafting"}
 
 
 def refine_part(part: str, current: dict, instruction: str, package: dict) -> dict:
@@ -439,7 +479,8 @@ Professor's instruction: {instruction}
 
 Return the full revised `{part}` in the same structure. Change only what the instruction requires, and keep \
 everything consistent with the rest of the package."""
-    return call_json(WRITER_SYSTEM, user, PART_SCHEMAS[part], effort="high", max_tokens=48000)
+    return call_json(WRITER_SYSTEM, user, PART_SCHEMAS[part], job=PART_JOBS[part], effort="high",
+                     max_tokens=48000)
 
 
 STAGES = [
@@ -509,10 +550,10 @@ SUMMARY_SCHEMA = obj({"summary": S})
 
 
 def _source_budget() -> int | None:
-    """How much source text fits beside the rest of a request for the first writing provider.
-    None when it has no input limit."""
-    chain = _chain("writing")
-    limit = chain[0].max_input_chars if chain else None
+    """How much source text fits beside the rest of a request for every job's first provider.
+    None when none of them has an input limit."""
+    firsts = [chain[0] for job in SOURCE_JOBS if (chain := _chain("writing", job))]
+    limit = min((p.max_input_chars for p in firsts if p.max_input_chars), default=None)
     return max(limit // 2, 1000) if limit else None
 
 
@@ -527,7 +568,7 @@ def _split(text: str, size: int) -> list[str]:
 
 
 def condense_source(source_text: str, step: Callable | None = None) -> tuple[str, list[str]]:
-    """(text to work from, notices for the user). A source that is too long for the first writing
+    """(text to work from, notices for the user). A source that is too long for a job's first
     provider is summarised part by part. `step(n, run)` lets the caller checkpoint each part."""
     budget = _source_budget()
     if not budget or len(source_text) <= budget:
@@ -545,7 +586,8 @@ not in the text.
 {part}
 </source_part>"""
         out = step(f"{budget}:{n}", lambda user=user: call_json(
-            "You condense documents faithfully.", user, SUMMARY_SCHEMA, effort="low", max_tokens=8000))
+            "You condense documents faithfully.", user, SUMMARY_SCHEMA, job="reading", effort="low",
+            max_tokens=8000))
         summaries.append(out["summary"])
     text = "\n\n".join(summaries)
     notice = ("The source was long and was summarised before writing. Check figures and quotations "

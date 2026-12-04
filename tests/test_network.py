@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from backend import ai, config, db, fetch, ingest, limits, monitor
+from backend import config, db, fetch, ingest, limits, llm, monitor
 
 ARTICLE = ("<html><head><title>Retail story</title></head><body><article><p>"
            + "The retailer must decide whether to start a paid membership this year. " * 12
@@ -219,7 +219,7 @@ def test_scheduled_scan_attributes_usage(make_user, monkeypatch):
     uid = make_user("scan@uni.edu")
     db.ex("INSERT INTO watchlists (id,user_id,name,industries,keywords,regions,feeds,active,created_at) VALUES ('w1',?,'n','[]','[]','[]','[]',1,0)", (uid,))
     seen = []
-    monkeypatch.setattr(monitor, "scan_watchlist", lambda w: seen.append(ai.attributed_to()["user_id"]) or [])
+    monkeypatch.setattr(monitor, "scan_watchlist", lambda w: seen.append(llm.attributed_to()["user_id"]) or [])
     assert monitor.scan_all() == {"flagged": 0, "error": ""}
     assert seen == [uid]
 

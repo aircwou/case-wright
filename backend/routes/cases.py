@@ -4,7 +4,7 @@ import secrets
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 
-from .. import ai, auth, config, db, demo, export, ingest, jobs, limits, security, settings
+from .. import ai, auth, config, db, demo, export, ingest, jobs, limits, llm, security, settings
 
 router = APIRouter()
 
@@ -16,7 +16,7 @@ SAVES_PER_10_MINUTES = 60
 
 
 def _analysis(text: str, hint: dict) -> dict:
-    return demo.analysis(text, hint) if settings.demo_mode() else ai.patiently(lambda: ai.analyze_source(text, hint))
+    return demo.analysis(text, hint) if settings.demo_mode() else llm.patiently(lambda: ai.analyze_source(text, hint))
 
 
 @router.post("/api/sources/read")
@@ -29,7 +29,7 @@ def read_source(kind: str = Form(...), url: str = Form(""), text: str = Form("")
     with security.slow_slot("read", user["id"]):  # refused here costs no quota
         with security.quota("source_read", user["id"]):
             pass  # counted before the work, whether or not the reading succeeds
-        with ai.attribution(user_id=user["id"]):
+        with llm.attribution(user_id=user["id"]):
             result = ingest.read_source(kind, url, text, file.filename if file else None,
                                         file.file if file else None)
             if analyze:
@@ -147,8 +147,8 @@ def refine(cid: str, body: limits.RefineIn, user=Depends(auth.current_user)):
         if settings.demo_mode():
             new = pkg[body.part]
         else:
-            with ai.attribution(user_id=user["id"], case_id=cid):
-                new = ai.patiently(lambda: ai.refine_part(body.part, pkg[body.part], body.instruction, pkg))
+            with llm.attribution(user_id=user["id"], case_id=cid):
+                new = llm.patiently(lambda: ai.refine_part(body.part, pkg[body.part], body.instruction, pkg))
     pkg[body.part] = new
     title = str(new["title"])[:200] if body.part == "blueprint" and new.get("title") else None
     _store_package(user["id"], cid, db.dumps(pkg), f"AI revision of {body.part}: {body.instruction[:120]}", title)

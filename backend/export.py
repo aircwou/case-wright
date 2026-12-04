@@ -3,7 +3,6 @@ import io
 import re
 
 from docx import Document
-from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Pt, RGBColor
 
 
@@ -53,7 +52,7 @@ def build_docx(case: dict, pkg: dict, include_case=True, include_tn=False, autho
     st.font.size = Pt(11)
 
     if include_case:
-        h = doc.add_heading(bp.get("title", case["title"]), 0)
+        doc.add_heading(bp.get("title", case["title"]), 0)
         if bp.get("subtitle"):
             p = doc.add_paragraph(bp["subtitle"])
             p.runs[0].italic = True

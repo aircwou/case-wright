@@ -6,6 +6,31 @@ It stores data in a SQLite file, or in PostgreSQL when `DATABASE_URL` is set.
 Provider limits and terms quoted here were read on their own websites in December 2026 and change often.
 Check the linked pages before you rely on them.
 
+## Choose a setup
+
+| Setup | For | Data | Sections |
+|---|---|---|---|
+| Your own computer | Development, trying it out | SQLite file | 2, 4 |
+| Your own computer plus ngrok | A short demo to a few trusted people | SQLite file | 2, 4 |
+| A server with Docker and an HTTPS proxy | A steady installation | SQLite volume or PostgreSQL | 3, 4, 8 |
+| Render and Neon free plans | A free hosted pilot | PostgreSQL | 5, 6 |
+
+## Go-live checklist
+
+- [ ] The code being deployed is the code you tested. Check the branch: hosting services deploy the repository's
+      default branch unless you choose another one.
+- [ ] The repository is private, and `.env`, `data/` and database files are not in it.
+- [ ] `CASEWRIGHT_SECRET` is your own random value, with a copy kept apart from the server and its backups.
+- [ ] The address is `https://`, and `CASEWRIGHT_BASE_URL` matches it (Render sets this itself).
+- [ ] Start with a new, empty database. Do not copy trial or test data or accounts to the server.
+- [ ] Administrator created and two-factor sign-in works (section 4).
+- [ ] At least one provider passes **Test connection**, and its data terms suit your users' material.
+- [ ] Demo mode is off, registration is by invitation, usage limits are set.
+- [ ] The client address in the audit log is your own public address (section 5, step 7).
+- [ ] One full case written from a link and one from a file, then read by a person.
+- [ ] One test email, if email is on. External scheduler set up, if the host sleeps.
+- [ ] A backup taken **and restored** once (section 8).
+
 ## 1. Requirements
 
 * Python 3.10 or newer (the container uses 3.13), or Docker
@@ -26,6 +51,28 @@ python -m uvicorn backend.app:app --host 127.0.0.1 --port 8000
 ```
 
 Then create an administrator (section 4) and open http://localhost:8000.
+
+### Show it to others with ngrok
+
+For a short demo only: the app is reachable by anyone who has the link, and only while your computer is on and
+both programs run. Use a separate database with no weak or shared test passwords.
+
+Set these in `.env` (or in the shell that starts the app), then start the app and the tunnel in two terminals:
+
+```bash
+CASEWRIGHT_SECRET=…your own value, 32 characters or more…
+CASEWRIGHT_BASE_URL=https://the-address-ngrok-shows
+CASEWRIGHT_TRUSTED_PROXY_HOPS=1
+```
+
+```bash
+python -m uvicorn backend.app:app --host 127.0.0.1 --port 8000
+ngrok http 8000
+```
+
+An `https` base address switches on production mode: the app refuses to start with a weak secret, and sign-in
+cookies work only over https. Do not choose a custom `ngrok` name unless your ngrok account owns it. Stop the
+tunnel when the demo ends.
 
 ## 3. Run with Docker
 
@@ -76,6 +123,13 @@ Then open `/admin`, sign in with email, password and the six-digit code, and:
 1. **Providers:** add each provider with its key and model name, press **Test connection**, and set the order
    for case writing and for news screening. A suggested order is OpenRouter, then Google Gemini; Groq for
    screening only. Changes apply to the next AI call, without a restart.
+   * **Daily request limit** (optional, per provider): once that many requests were sent in the last 24 hours,
+     the next provider is used; if there is none, cases wait. Set it a little under the service's own allowance.
+     Entries that share a key share one count, and the smallest limit applies. Requests made with the same key
+     outside this app are not counted.
+   * **Order for each step** (optional): reading the source, planning, case text and teaching note,
+     stakeholders and exhibits, and quality check can each try their own providers first. The case writing order
+     remains the backup. One entry holds one model, so add an entry for each model you want to use.
 2. **Invitations:** create invitation links for your users. Every invitation expires.
 3. **Settings:** registration mode and daily usage limits.
 
@@ -250,6 +304,7 @@ from SQLite to PostgreSQL.
 | `ANTHROPIC_API_KEY`, `CASEWRIGHT_MODEL`, `CASEWRIGHT_SCREEN_MODEL` | | Optional paid Anthropic access from the environment |
 | `RESEND_API_KEY`, `EMAIL_FROM` | | Email through the Resend API |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_TLS` | | Email through SMTP |
+| `CASEWRIGHT_AI_MIN_GAP` | 6 for `:free` models, else 0 | Minimum seconds between AI calls on one account |
 | `PORT` | `8000` | Port the container listens on (set by hosts such as Render) |
 
 Usage limits (rolling 24 hours) are set in the admin panel. Defaults: 5 cases per user and 20 in total,
@@ -322,3 +377,26 @@ Endpoints are under `/api`. The web app signs in with a session cookie. Errors a
 | POST | `/api/cron/scan` | External scheduler (`X-Cron-Token`) |
 | various | `/api/admin/…` | Administrator panel |
 | GET | `/health` | Health check |
+
+## 14. Troubleshooting
+
+| What you see | Likely cause and fix |
+|---|---|
+| The app does not start and mentions `CASEWRIGHT_SECRET` | Production mode with a missing or short secret. Set your own value of at least 32 characters |
+| Cases are sample text | Demo mode: add a provider with a model and key, switch it on, put it in the writing order, and check **Settings → Demo mode** |
+| A case stays on "waiting" | A provider is limited or unavailable, or its daily limit is reached. See **Usage** in the admin panel; add a backup provider or wait |
+| Test connection fails | Wrong key or model name, or the free model was withdrawn. Copy both again from the provider's site |
+| "A stored secret can't be read" | `CASEWRIGHT_SECRET` changed. Restore the old value, or enter provider keys again and run `reset-totp` |
+| Cannot save a provider key | The development secret is in use and you are not on `localhost`. Set your own secret and restart |
+| Sign-in does not stick | The address is `http://` while the app is in production mode. Use `https://` |
+| A few wrong passwords block everyone | `CASEWRIGHT_TRUSTED_PROXY_HOPS` is wrong (section 5, step 7) |
+| ngrok shows "endpoint is offline" or a 502 page | The tunnel or the app is not running, or the tunnel points to another port |
+| No email arrives | Check `RESEND_API_KEY` and `EMAIL_FROM`, or the SMTP settings; SMTP is blocked on Render's free plan |
+
+## 15. Going back to the previous version
+
+1. Take a backup first (section 8).
+2. Deploy the previous commit (with Docker, check it out and run `docker compose up -d --build`).
+3. The database is only upgraded forwards. If the older version cannot use it, restore the backup taken before
+   the update; changes made since then are lost.
+4. If a key may have been exposed, revoke it on the provider's site and add a new one in the admin panel.

@@ -1,4 +1,4 @@
-"""Endpoints for an external cron service (/api/cron/*). Owned by the accounts-and-security developer."""
+"""Endpoints for an external cron service (/api/cron/*)."""
 import hmac
 import logging
 import threading

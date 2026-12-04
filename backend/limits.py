@@ -1,6 +1,4 @@
-"""Input limits: request models for user content, field types and request-size protection.
-Owned by the network-safety developer.
-"""
+"""Input limits: request models for user content, field types and request-size protection."""
 import json
 from typing import Annotated
 

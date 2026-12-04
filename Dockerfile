@@ -7,7 +7,6 @@ RUN pip install --no-cache-dir --require-hashes -r requirements.lock
 
 COPY backend ./backend
 COPY frontend ./frontend
-COPY docs ./docs
 
 # Run as an unprivileged user that can write only to the data folder.
 RUN useradd --system --uid 10001 --no-create-home casewright \

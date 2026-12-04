@@ -1,7 +1,7 @@
 """Spacing calls, resting a limited provider, and short retries for waiting users."""
 import pytest
 
-from backend import ai, pacing, provider_store
+from backend import llm, pacing, provider_store
 
 
 def cfg(pid="p", model="m:free", key="k"):
@@ -53,7 +53,7 @@ def test_limited_provider_goes_last_until_rested_or_key_changed(clock):
 
 
 def test_patiently_retries_short_limits_only(clock):
-    replies = [ai.AIError("busy", "rate_limit", 5), "ok"]
+    replies = [llm.AIError("busy", "rate_limit", 5), "ok"]
 
     def call():
         r = replies.pop(0)
@@ -61,11 +61,11 @@ def test_patiently_retries_short_limits_only(clock):
             raise r
         return r
 
-    assert ai.patiently(call) == "ok" and clock == [6]
-    for error in (ai.AIError("daily", "rate_limit", 3600), ai.AIError("bad key", "auth")):
+    assert llm.patiently(call) == "ok" and clock == [6]
+    for error in (llm.AIError("daily", "rate_limit", 3600), llm.AIError("bad key", "auth")):
         replies[:] = [error]
-        with pytest.raises(ai.AIError):
-            ai.patiently(call)
+        with pytest.raises(llm.AIError):
+            llm.patiently(call)
     assert clock == [6]
 
 

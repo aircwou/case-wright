@@ -5,14 +5,14 @@ from typing import Annotated
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from .. import ai, auth, config, db, invites, limits, mailer, monitor, security, settings
+from .. import auth, config, db, invites, limits, llm, mailer, monitor, security, settings
 
 router = APIRouter()
 
 
 @router.get("/api/status")
 def status():
-    return {"demo_mode": settings.demo_mode(), "email": mailer.email_configured(), **ai.public_info(),
+    return {"demo_mode": settings.demo_mode(), "email": mailer.email_configured(), **llm.public_info(),
             "scan_hours": config.SCAN_HOURS, "next_scan": monitor.next_scan_time(),
             "registration": settings.get("registration_mode")}
 

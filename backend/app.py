@@ -7,7 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import ai, config, crypto, db, fetch, ingest, jobs, limits, monitor, security
+from . import config, crypto, db, fetch, ingest, jobs, limits, llm, monitor, security
 from .routes import accounts, admin, cases, cron, watch
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -45,7 +45,7 @@ async def _fetch_err(_, e):
     return JSONResponse({"detail": str(e)}, status_code=400)
 
 
-@app.exception_handler(ai.AIError)
+@app.exception_handler(llm.AIError)
 async def _ai_err(_, e):
     return JSONResponse({"detail": str(e)}, status_code=502)
 

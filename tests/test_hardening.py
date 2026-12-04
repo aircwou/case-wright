@@ -1,4 +1,4 @@
-"""Regression tests for the findings of the second security review (R1-R18) and the QA report.
+"""Regression tests for security and robustness fixes. R-numbers refer to review findings.
 No test leaves this machine."""
 import io
 import socket
@@ -12,7 +12,8 @@ from conftest import PASSWORD
 from fastapi.testclient import TestClient
 
 from backend import (ai, app as appmod, auth, config, crypto, db, fetch, ingest, jobs, monitor, provider_store,
-                     providers, security, settings, totp, usage)
+                     providers,
+                     security, settings, totp, usage)
 from backend.providers import openai_compat
 from backend.routes import accounts, cases as case_routes
 

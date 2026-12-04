@@ -1,9 +1,9 @@
 """Per-job provider order and daily request limits. All replies are fake."""
 import pytest
 
-from backend import ai, auth, budgets, db, provider_store, providers, settings, usage
+from backend import ai, auth, budgets, config, db, llm, provider_store, providers, schemas, settings, usage
 
-SCHEMA = ai.obj({"answer": ai.S})
+SCHEMA = schemas.obj({"answer": schemas.S})
 KEY = "sk-test-0123456789abcdef"
 
 
@@ -37,7 +37,7 @@ def calls(monkeypatch):
             return providers.base.Result({"answer": "yes"}, self.cfg.model)
 
     monkeypatch.setattr(providers, "get_adapter", Adapter)
-    monkeypatch.setattr(ai.pacing, "rested_first", lambda chain: chain)
+    monkeypatch.setattr(llm.pacing, "rested_first", lambda chain: chain)
     return made
 
 
@@ -47,7 +47,7 @@ def add(model, priority=None, key=KEY, kind="openrouter", **extra):
 
 
 def call(job=""):
-    return ai.call_json("system", "user", SCHEMA, job=job)
+    return llm.call_json("system", "user", SCHEMA, job=job)
 
 
 def test_job_uses_its_own_order_then_the_writing_order(calls):
@@ -60,7 +60,7 @@ def test_job_uses_its_own_order_then_the_writing_order(calls):
     calls.failing.add("special")
     call("drafting")
     assert calls[2:] == ["special", "general"]
-    assert ai.public_info() == {"model": "special", "providers": ["general", "special"]}
+    assert llm.public_info() == {"model": "special", "providers": ["general", "special"]}
 
 
 def test_switched_off_and_removed_providers_leave_the_job(calls):
@@ -78,7 +78,7 @@ def test_groq_cannot_be_given_a_case_job():
     with pytest.raises(ValueError):
         provider_store.set_order("drafting", [groq["id"]])
     settings.update({"job_routes": {"drafting": [groq["id"]]}})
-    assert ai._chain("writing", "drafting") == []
+    assert llm._chain("writing", "drafting") == []
 
 
 def test_every_stage_names_a_known_job(monkeypatch):
@@ -86,15 +86,15 @@ def test_every_stage_names_a_known_job(monkeypatch):
 
     def fake(system, user, schema, *, job="", **kw):
         jobs.append(job)
-        raise ai.AIError("stop")
+        raise llm.AIError("stop")
 
-    monkeypatch.setattr(ai, "call_json", fake)
+    monkeypatch.setattr(llm, "call_json", fake)
     stages = [lambda: ai.analyze_source("s"), lambda: ai.build_blueprint("s", {}, {}),
               lambda: ai.write_narrative("s", {}, {}, {}), lambda: ai.build_exhibits("s", {}, {}, {}, {}),
               lambda: ai.write_teaching_note({}, {}, {}, {}), lambda: ai.quality_review("s", {})]
     stages += [lambda part=part: ai.refine_part(part, {}, "x", {}) for part in ai.PART_SCHEMAS]
     for stage in stages:
-        with pytest.raises(ai.AIError):
+        with pytest.raises(llm.AIError):
             stage()
     assert jobs == ["reading", "planning", "drafting", "exhibits", "drafting", "checking",
                     "planning", "drafting", "exhibits", "drafting"]
@@ -107,7 +107,7 @@ def test_limit_moves_on_then_makes_the_case_wait(calls):
     for _ in range(3):
         call()
     assert calls == ["first", "second", "second"]
-    with pytest.raises(ai.AIError) as e:
+    with pytest.raises(llm.AIError) as e:
         call()
     assert e.value.kind == "rate_limit" and 86000 < e.value.retry_after <= budgets.DAY
     db.ex("UPDATE usage SET created_at=created_at-?", (budgets.DAY + 1,))
@@ -157,3 +157,12 @@ def test_admin_panel_shows_and_saves_routing(admin_client):
     assert (got["providers"][0]["daily_limit"], got["providers"][0]["used_today"]) == (40, 1)
     r = admin_client.patch(f"/api/admin/providers/{p['id']}", json={"daily_limit": None})
     assert r.status_code == 200 and r.json()["daily_limit"] is None
+
+
+def test_screening_only_provider_does_not_count_for_writing(monkeypatch):
+    provider_store.create_provider({"kind": "groq", "api_key": "k" * 20, "model_writing": "m",
+                                    "model_screening": "m", "writing_priority": 0, "screening_priority": 0})
+    assert not provider_store.has_usable("writing")
+    monkeypatch.setattr(config, "has_ai_credentials", lambda: True)
+    assert [p.kind for p in llm._chain("writing")] == ["anthropic"]
+    assert [p.kind for p in llm._chain("screening")] == ["groq"]

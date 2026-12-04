@@ -11,7 +11,7 @@ import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 
-from . import ai, config, db, demo, mailer, settings
+from . import ai, config, db, demo, llm, mailer, research, settings
 
 log = logging.getLogger("casewright.jobs")
 _pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="casegen")
@@ -64,7 +64,7 @@ def _save_checkpoint(case_id: str, stage: str, output, who: dict) -> None:
     _waits.pop(case_id, None)  # progress was made
 
 
-def _wait_and_retry(case_id: str, error: ai.AIError) -> bool:
+def _wait_and_retry(case_id: str, error: llm.AIError) -> bool:
     """Set the case aside until the AI services may work again. False if it has waited too often."""
     n = _waits.get(case_id, 0)
     if n >= MAX_WAITS:
@@ -108,7 +108,7 @@ def run_case(case_id: str) -> None:
     if _disabled(case["user_id"]):
         _fail(case_id, DISABLED_MESSAGE)
         return
-    with ai.attribution(user_id=case["user_id"], case_id=case_id):
+    with llm.attribution(user_id=case["user_id"], case_id=case_id):
         _write(case_id, case)
 
 
@@ -131,7 +131,7 @@ def _write(case_id: str, case: dict) -> None:
             on_stage("research", "Researching the news event", 5)
             if not demo_run:
                 ev = db.loads(case["source_ref"] or "", {}) or {}
-                source = ai.research_event(ev.get("title", case["title"]), ev.get("url", ""), source)
+                source = research.research_event(ev.get("title", case["title"]), ev.get("url", ""), source)
                 _set(case_id, source_text=source)
         if demo_run:
             pkg = demo.package(source, ctx, on_stage)
@@ -157,7 +157,7 @@ def _write(case_id: str, case: dict) -> None:
     except _Disabled:
         _fail(case_id, DISABLED_MESSAGE)  # finished stages are kept for Try again
         return
-    except ai.AIError as e:
+    except llm.AIError as e:
         if e.kind in ("rate_limit", "unavailable") and _wait_and_retry(case_id, e):
             return
         _fail(case_id, str(e))

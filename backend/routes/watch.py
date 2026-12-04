@@ -1,7 +1,7 @@
 """Method 2: watchlists, case ideas (events) and the notification inbox."""
 from fastapi import APIRouter, Depends, HTTPException
 
-from .. import ai, auth, db, ingest, jobs, limits, monitor, security
+from .. import auth, db, ingest, jobs, limits, llm, monitor, security
 
 router = APIRouter()
 
@@ -68,7 +68,7 @@ def scan_now(wid: str, user=Depends(auth.current_user)):
         with security.quota("scan", user["id"]):
             pass
         try:
-            with ai.attribution(user_id=user["id"]):
+            with llm.attribution(user_id=user["id"]):
                 flagged = monitor.scan_watchlist(w)
         except monitor.FeedError as e:
             raise HTTPException(502, str(e))

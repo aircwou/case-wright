@@ -1,4 +1,4 @@
-"""AI provider adapters. Owned by the AI-providers developer.
+"""AI provider adapters.
 
 The rest of the app only uses: get_adapter(), test_connection() and the types in base.py.
 Provider records and keys come from ../provider_store.py.

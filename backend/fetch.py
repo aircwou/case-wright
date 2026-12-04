@@ -1,5 +1,4 @@
 """One safe way to make outbound requests for addresses supplied by users or feeds.
-Owned by the network-safety developer.
 
 Protection against server-side request forgery:
 * only public addresses may be contacted;

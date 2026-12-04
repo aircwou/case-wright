@@ -5,12 +5,10 @@ from dataclasses import dataclass
 from ..provider_store import ProviderConfig
 from . import jsonout
 
-# What went wrong, so the caller can decide to fail over, wait or stop.
-ERROR_KINDS = ("auth", "rate_limit", "unavailable", "bad_output", "refused", "too_large", "config")
-
-
 class ProviderError(Exception):
-    """`message` is safe to show to users and to log: no keys, headers or response bodies."""
+    """`message` is safe to show to users and to log: no keys, headers or response bodies.
+    `kind` says what went wrong, so the caller can fail over, wait or stop: auth, rate_limit,
+    unavailable, bad_output, refused, too_large or config."""
 
     def __init__(self, kind: str, message: str, retry_after: float | None = None,
                  input_tokens: int = 0, output_tokens: int = 0):

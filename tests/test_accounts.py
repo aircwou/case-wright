@@ -5,7 +5,7 @@ import pytest
 from conftest import PASSWORD
 from fastapi.testclient import TestClient
 
-from backend import ai, app as appmod, auth, config, db, ingest, invites, jobs, monitor, security, settings, usage
+from backend import ai, app as appmod, auth, config, db, ingest, invites, jobs, llm, monitor, security, settings, usage
 from backend.routes import cases as case_routes, watch as watch_routes
 
 TEXT = "A retailer must decide how to respond to falling loyalty. " * 10
@@ -280,7 +280,7 @@ def test_refine_scan_and_source_limits_and_attribution(make_user, monkeypatch):
 
     def spy(result):
         def fake(*a, **k):
-            seen.append(ai.attributed_to())
+            seen.append(llm.attributed_to())
             return result
         return fake
 

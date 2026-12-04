@@ -4,11 +4,11 @@ import json
 import httpx
 import pytest
 
-from backend import ai, config, db, demo, fetch, ingest, jobs, monitor, provider_store, providers, settings
+from backend import ai, config, db, demo, fetch, ingest, jobs, llm, monitor, provider_store, providers, research, schemas, settings
 from backend.providers import openai_compat
 
 KEY = "sk-test-0123456789abcdef"
-SCHEMA = ai.obj({"answer": ai.S, "n": ai.I})
+SCHEMA = schemas.obj({"answer": schemas.S, "n": schemas.I})
 GOOD = {"answer": "yes", "n": 1}
 
 
@@ -66,7 +66,7 @@ def usage_rows():
 
 
 def call(**kw):
-    return ai.call_json("system", "user", SCHEMA, **kw)
+    return llm.call_json("system", "user", SCHEMA, **kw)
 
 
 # --------------------------------------------------------------------------- adapter
@@ -74,7 +74,7 @@ def call(**kw):
 def test_request_shape_and_usage(wire):
     add("openrouter", "m1", max_output_tokens=500)
     wire.replies["m1"] = [completion()]
-    with ai.attribution(user_id="u1", case_id="c1"):
+    with llm.attribution(user_id="u1", case_id="c1"):
         assert call() == GOOD
     url, body, auth = wire.sent[0]
     assert url == "https://openrouter.ai/api/v1/chat/completions" and auth == f"Bearer {KEY}"
@@ -98,7 +98,7 @@ def test_invalid_reply_is_retried_once_with_the_problem(wire):
 def test_two_invalid_replies_fail(wire):
     add("gemini", "g")
     wire.replies["g"] = [completion("not json SECRET-BODY")]
-    with pytest.raises(ai.AIError) as e:
+    with pytest.raises(llm.AIError) as e:
         call()
     assert e.value.kind == "bad_output" and len(wire.sent) == 2 and "SECRET-BODY" not in str(e.value)
 
@@ -146,7 +146,7 @@ def test_custom_address_is_checked_before_sending(wire, monkeypatch):
         raise fetch.FetchError("That address points to a private network and can't be read.")
     monkeypatch.setattr(fetch, "check_url", refuse)
     add("custom", "m", base_url="https://internal.example/v1")
-    with pytest.raises(ai.AIError, match="private network"):
+    with pytest.raises(llm.AIError, match="private network"):
         call()
     assert wire.sent == []
 
@@ -216,21 +216,21 @@ def test_all_limited_is_waitable(wire):
     add("openrouter", "m1", 0)
     add("gemini", "g", 1)
     wire.replies.update(m1=[error(429, headers={"retry-after": "90"})], g=[error(503)])
-    with pytest.raises(ai.AIError) as e:
+    with pytest.raises(llm.AIError) as e:
         call()
     assert (e.value.kind, e.value.retry_after) == ("rate_limit", 90)
 
 
 def test_screening_chain_and_groq_never_writes(wire):
     add("groq", "gq", priority=0, screening=0)
-    with pytest.raises(ai.AIError, match="administrator"):
+    with pytest.raises(llm.AIError, match="administrator"):
         call()
     add("openrouter", "m1", 1)
     wire.replies.update(gq=[completion()], m1=[completion()])
     call()
     call(task="screening")
     assert [b["model"] for _, b, _ in wire.sent] == ["m1", "gq"]
-    assert ai.public_info() == {"model": "m1", "providers": ["OpenRouter", "Groq"]}
+    assert llm.public_info() == {"model": "m1", "providers": ["OpenRouter", "Groq"]}
 
 
 def test_screening_uses_writing_chain_only_without_a_screening_provider(wire):
@@ -248,19 +248,19 @@ def test_screening_waits_out_a_short_limit(wire, monkeypatch):
 
 
 def test_no_provider_and_env_credentials(monkeypatch):
-    with pytest.raises(ai.AIError) as e:
+    with pytest.raises(llm.AIError) as e:
         call()
     assert e.value.kind == "config" and "administrator" in str(e.value)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "env-key")
-    assert [(c.kind, c.model) for c in ai._chain("writing")] == [("anthropic", config.MODEL)]
-    assert ai.public_info()["providers"] == ["Anthropic"]
+    assert [(c.kind, c.model) for c in llm._chain("writing")] == [("anthropic", config.MODEL)]
+    assert llm.public_info()["providers"] == ["Anthropic"]
 
 
 def test_too_large_providers_are_skipped(wire):
     add("openrouter", "m1", 0, max_input_chars=1000)
     add("gemini", "g", 1)
     wire.replies["g"] = [completion()]
-    ai.call_json("s", "x" * 2000, SCHEMA)
+    llm.call_json("s", "x" * 2000, SCHEMA)
     assert [b["model"] for _, b, _ in wire.sent] == ["g"]
 
 
@@ -299,11 +299,11 @@ def model(monkeypatch):
             self.users.append(user)
             if len(self.schemas) in self.fail_on:
                 raise self.fail_on[len(self.schemas)]
-            ai._answered_by.set({"provider": "Fake", "model": "fake-1"})
+            llm.answered_by.set({"provider": "Fake", "model": "fake-1"})
             return fill(schema)
 
     m = Model()
-    monkeypatch.setattr(ai, "call_json", m)
+    monkeypatch.setattr(llm, "call_json", m)
     return m
 
 
@@ -311,7 +311,7 @@ def test_limit_waits_then_resumes_from_checkpoints(model, monkeypatch):
     later = []
     monkeypatch.setattr(jobs, "_later", lambda cid, delay: later.append((cid, delay)))
     cid = make_case()
-    model.fail_on[3] = ai.AIError("limited", "rate_limit", 600)
+    model.fail_on[3] = llm.AIError("limited", "rate_limit", 600)
     jobs.run_case(cid)
     c = case(cid)
     assert c["status"] == "running" and c["stage"] == ai.STAGES[2][1]
@@ -339,7 +339,7 @@ def test_limit_waits_then_resumes_from_checkpoints(model, monkeypatch):
 def test_failure_keeps_checkpoints_and_try_again_resumes(model, monkeypatch):
     monkeypatch.setattr(jobs, "_enqueue", lambda cid: None)
     cid = make_case()
-    model.fail_on[4] = ai.AIError("The AI declined.", "refused")
+    model.fail_on[4] = llm.AIError("The AI declined.", "refused")
     jobs.run_case(cid)
     assert case(cid)["status"] == "failed" and case(cid)["error"] == "The AI declined."
     jobs.submit(cid)
@@ -351,7 +351,7 @@ def test_gives_up_after_many_waits(model, monkeypatch):
     monkeypatch.setattr(jobs, "_later", lambda *a: None)
     cid = make_case()
     jobs._waits[cid] = jobs.MAX_WAITS
-    model.fail_on[1] = ai.AIError("Still limited.", "rate_limit")
+    model.fail_on[1] = llm.AIError("Still limited.", "rate_limit")
     jobs.run_case(cid)
     assert case(cid)["status"] == "failed" and case(cid)["error"] == "Still limited."
 
@@ -362,7 +362,7 @@ def test_long_source_is_summarised_with_a_notice(model):
     jobs.run_case(cid)
     pkg = db.loads(case(cid)["package_json"])
     assert "summarised" in pkg["notices"][0]
-    assert model.schemas[:3] == [ai.SUMMARY_SCHEMA] * 3 and len(model.schemas) == 9
+    assert model.schemas[:3] == [schemas.SUMMARY_SCHEMA] * 3 and len(model.schemas) == 9
     assert "word word word" not in model.users[3]
 
 
@@ -371,9 +371,9 @@ def test_deleted_case_stops(monkeypatch):
 
     def delete(*a, **k):
         db.ex("DELETE FROM cases WHERE id=?", (cid,))
-        return fill(ai.ANALYSIS_SCHEMA)
+        return fill(schemas.ANALYSIS_SCHEMA)
 
-    monkeypatch.setattr(ai, "call_json", delete)
+    monkeypatch.setattr(llm, "call_json", delete)
     jobs.run_case(cid)
     assert case(cid) is None and db.q("SELECT * FROM case_stages") == []
 
@@ -403,7 +403,7 @@ def test_research_uses_article_and_related_items(monkeypatch):
     monkeypatch.setattr(monitor, "related_items", lambda title, limit=8: [
         {"title": "Rival report", "summary": "Rival says sales fell.", "source": "Paper", "published": "today",
          "url": "https://example.org/a"}])
-    out = ai.research_event("Big news", "https://example.org/n", "short")
+    out = research.research_event("Big news", "https://example.org/n", "short")
     assert "Fact. Fact." in out and "Rival says sales fell." in out and "https://example.org/a" in out
     assert len(out) >= 1500
 
@@ -413,8 +413,8 @@ def test_research_fails_clearly_when_thin(monkeypatch):
     monkeypatch.setattr(monitor, "related_items", lambda title, limit=8: [
         {"title": "Headline " * 20, "summary": "Headline " * 20 + "Paper", "source": "", "published": "", "url": ""}
         for _ in range(8)])
-    with pytest.raises(ai.AIError, match="enough readable information"):
-        ai.research_event("Big news", "https://example.org/n", "short")
+    with pytest.raises(llm.AIError, match="enough readable information"):
+        research.research_event("Big news", "https://example.org/n", "short")
     cid = make_case("short", kind="event", ref=db.dumps({"title": "Big news", "url": "https://example.org/n"}))
     jobs.run_case(cid)
     assert case(cid)["status"] == "failed" and "enough readable" in case(cid)["error"]

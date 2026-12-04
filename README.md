@@ -47,6 +47,7 @@ unless you change it.
 * [User guide](docs/USER_GUIDE.md): for professors
 * [Working procedure](docs/WORKING_PROCEDURE.md): step-by-step SOP and checklists
 * [Setup and deployment](docs/DEPLOYMENT.md): installation, free hosting, settings, email, backups, API
+* [Code organisation](docs/ARCHITECTURE.md): for developers
 * The same guide is built into the app under **Help**.
 
 ## Stack

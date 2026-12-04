@@ -1,4 +1,4 @@
-"""Security helpers shared by the routes. Owned by the accounts-and-security developer."""
+"""Security helpers shared by the routes."""
 import ipaddress
 import logging
 import math

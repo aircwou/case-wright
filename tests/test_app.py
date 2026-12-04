@@ -14,7 +14,7 @@ os.environ["CASEWRIGHT_DEMO_MODE"] = "1"
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from backend import ai, app as appmod, config, monitor  # noqa: E402
+from backend import llm, ai, app as appmod, config, monitor  # noqa: E402
 
 appmod.app.state.no_scheduler = True
 
@@ -171,7 +171,7 @@ def test_pipeline_wiring(monkeypatch):
         check(schema)
         return fake_from_schema(schema)
 
-    monkeypatch.setattr(ai, "call_json", fake_call)
+    monkeypatch.setattr(llm, "call_json", fake_call)
     stages = []
     pkg = ai.generate_package(SOURCE, {"geography": "India"}, lambda *a: stages.append(a[0]))
     assert stages == [s[0] for s in ai.STAGES]

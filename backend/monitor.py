@@ -17,7 +17,7 @@ from urllib.parse import quote_plus, urlsplit
 import feedparser
 from bs4 import BeautifulSoup
 
-from . import ai, config, db, demo, fetch, mailer, settings
+from . import ai, config, db, demo, fetch, llm, mailer, settings
 
 log = logging.getLogger("casewright.monitor")
 _scan_lock = threading.Lock()
@@ -207,7 +207,7 @@ def scan_all() -> dict:
         return {"skipped": "scan already running"}
     try:
         log_id = db.insert("INSERT INTO scan_log (started_at) VALUES (?)", (db.now(),))
-        seen = flagged = 0
+        flagged = 0
         err = ""
         spent: dict[str, float] = {}
         # Longest unscanned first, so that anything left out for lack of time goes first next time.
@@ -219,7 +219,7 @@ def scan_all() -> dict:
                 continue
             started = time.monotonic()
             try:
-                with _time_limit(left), ai.attribution(user_id=w["user_id"]):
+                with _time_limit(left), llm.attribution(user_id=w["user_id"]):
                     f = scan_watchlist(w)
                 flagged += len(f)
             except Exception as e:

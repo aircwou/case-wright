@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Casewright administration</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231e3a8a'/><path d='M9 10h14M9 16h14M9 22h9' stroke='white' stroke-width='3' stroke-linecap='round'/></svg>">
+  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/admin.css">
+</head>
+<body>
+  <header class="topbar" id="topbar" hidden>
+    <span class="brand"><span class="logo">C</span> Administration</span>
+    <nav id="nav" class="admin-nav" aria-label="Sections">
+      <a href="#overview">Overview</a>
+      <a href="#providers">AI providers</a>
+      <a href="#users">Users</a>
+      <a href="#invitations">Invitations</a>
+      <a href="#settings">Settings</a>
+      <a href="#usage">Usage</a>
+      <a href="#audit">Audit log</a>
+    </nav>
+    <div class="admin-who">
+      <span id="who" class="muted small"></span>
+      <button type="button" class="btn ghost small" id="logout">Sign out</button>
+    </div>
+  </header>
+  <main id="app" tabindex="-1"></main>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <dialog id="dialog" class="admin-dialog"></dialog>
+  <dialog id="reauth" class="admin-dialog"></dialog>
+  <noscript><p class="banner">The administration page needs JavaScript.</p></noscript>
+  <script src="/static/admin.js"></script>
+</body>
+</html>

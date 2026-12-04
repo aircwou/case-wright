@@ -1,9 +1,12 @@
 """Method 2: watchlists, case ideas (events) and the notification inbox."""
 from fastapi import APIRouter, Depends, HTTPException
 
-from .. import auth, db, ingest, jobs, limits, monitor
+from .. import ai, auth, db, ingest, jobs, limits, monitor, security
 
 router = APIRouter()
+
+# The scheduled scan has no usage limit, so the number of watchlists it works through is capped.
+MAX_WATCHLISTS = 10
 
 
 def _clean_list(xs):
@@ -27,10 +30,14 @@ def create_watch(body: limits.WatchIn, user=Depends(auth.current_user)):
         raise HTTPException(400, "Add at least one industry or keyword to watch.")
     feeds = [f for f in _clean_list(body.feeds) if f.startswith(("http://", "https://"))]
     wid = db.new_id()
-    db.ex("""INSERT INTO watchlists (id,user_id,name,industries,keywords,regions,feeds,min_score,active,created_at)
-             VALUES (?,?,?,?,?,?,?,?,?,?)""",
-          (wid, user["id"], body.name, db.dumps(_clean_list(body.industries)), db.dumps(_clean_list(body.keywords)),
-           db.dumps(_clean_list(body.regions)), db.dumps(feeds), body.min_score, int(body.active), db.now()))
+    with db.tx(lock=f"quota:watchlist:{user['id']}"):
+        if db.q1("SELECT COUNT(*) n FROM watchlists WHERE user_id=?", (user["id"],))["n"] >= MAX_WATCHLISTS:
+            raise HTTPException(400, f"You can have up to {MAX_WATCHLISTS} watchlists. Delete one to add another.")
+        db.ex("""INSERT INTO watchlists (id,user_id,name,industries,keywords,regions,feeds,min_score,active,created_at)
+                 VALUES (?,?,?,?,?,?,?,?,?,?)""",
+              (wid, user["id"], body.name, db.dumps(_clean_list(body.industries)),
+               db.dumps(_clean_list(body.keywords)), db.dumps(_clean_list(body.regions)), db.dumps(feeds),
+               body.min_score, int(body.active), db.now()))
     return {"id": wid}
 
 
@@ -57,8 +64,11 @@ def scan_now(wid: str, user=Depends(auth.current_user)):
     w = db.q1("SELECT * FROM watchlists WHERE id=? AND user_id=?", (wid, user["id"]))
     if not w:
         raise HTTPException(404, "Watchlist not found.")
+    with security.quota("scan", user["id"]):
+        pass
     try:
-        flagged = monitor.scan_watchlist(w)
+        with ai.attribution(user_id=user["id"]):
+            flagged = monitor.scan_watchlist(w)
     except monitor.FeedError as e:
         raise HTTPException(502, str(e))
     return {"flagged": len(flagged)}
@@ -85,6 +95,7 @@ def draft_from_event(eid: str, body: limits.DraftIn, user=Depends(auth.current_u
         raise HTTPException(404, "Event not found.")
     if e["case_id"] and db.q1("SELECT id FROM cases WHERE id=?", (e["case_id"],)):
         return {"id": e["case_id"]}
+    security.check_quota("case", user["id"])  # refuse before fetching anything
     text = f"{e['title']}\n\n{e['summary'] or ''}\n\nSuggested dilemma: {e['dilemma'] or ''}"
     kind, ref = "event", db.dumps({"title": e["title"], "url": e["url"]})
     try:
@@ -97,10 +108,16 @@ def draft_from_event(eid: str, body: limits.DraftIn, user=Depends(auth.current_u
     ctx.update({k: v for k, v in body.context.items() if v})
     cid = db.new_id()
     t = db.now()
-    db.ex("""INSERT INTO cases (id,user_id,title,status,source_kind,source_ref,source_text,context_json,created_at,updated_at)
-             VALUES (?,?,?,?,?,?,?,?,?,?)""",
-          (cid, user["id"], e["title"][:200], "queued", kind, ref, text, db.dumps(ctx), t, t))
-    db.ex("UPDATE events SET status='drafted', case_id=? WHERE id=?", (cid, eid))
+    with db.tx(lock="quota:case"):
+        # The article took a while to read: another request may have drafted this event meanwhile.
+        now_event = db.q1("SELECT case_id FROM events WHERE id=?", (eid,))
+        if now_event and now_event["case_id"] and db.q1("SELECT id FROM cases WHERE id=?", (now_event["case_id"],)):
+            return {"id": now_event["case_id"]}
+        with security.quota("case", user["id"]):
+            db.ex("""INSERT INTO cases (id,user_id,title,status,source_kind,source_ref,source_text,context_json,
+                     created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                  (cid, user["id"], e["title"][:200], "queued", kind, ref, text, db.dumps(ctx), t, t))
+            db.ex("UPDATE events SET status='drafted', case_id=? WHERE id=?", (cid, eid))
     jobs.submit(cid)
     return {"id": cid}
 

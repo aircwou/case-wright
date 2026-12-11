@@ -52,6 +52,16 @@ def test_limited_provider_goes_last_until_rested_or_key_changed(clock):
     assert pacing.rested_first([a, b]) == [a, b]
 
 
+def test_a_rejected_key_or_a_named_wait_blocks_calls(clock):
+    pacing.finished(cfg("a"), limited=False, bad_key=True)
+    assert pacing.blocked_for(cfg("b", model="other"))[0] == "auth"  # every model on that key
+    assert not pacing.blocked_for(cfg("a", key="new"))
+    pacing.finished(cfg("c", key="paid"), limited=True, retry_after=40)
+    assert pacing.blocked_for(cfg("c", key="paid")) == ("rate_limit", 40)
+    pacing.time.sleep(pacing.BAD_KEY_PAUSE)
+    assert not pacing.blocked_for(cfg("b")) and not pacing.blocked_for(cfg("c", key="paid"))
+
+
 def test_patiently_retries_short_limits_only(clock):
     replies = [llm.AIError("busy", "rate_limit", 5), "ok"]
 

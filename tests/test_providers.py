@@ -4,7 +4,7 @@ import json
 import httpx
 import pytest
 
-from backend import ai, config, db, demo, fetch, ingest, jobs, llm, monitor, provider_store, providers, research, schemas, settings
+from backend import ai, config, db, demo, fetch, ingest, jobs, llm, monitor, provider_store, providers, research, schemas, settings, pacing
 from backend.providers import openai_compat
 
 KEY = "sk-test-0123456789abcdef"
@@ -241,7 +241,7 @@ def test_screening_uses_writing_chain_only_without_a_screening_provider(wire):
 
 def test_screening_waits_out_a_short_limit(wire, monkeypatch):
     slept = []
-    monkeypatch.setattr(ai.time, "sleep", slept.append)
+    monkeypatch.setattr(ai.time, "sleep", lambda s: (slept.append(s), pacing._blocked.clear()))  # time passes
     add("groq", "gq", priority=None, screening=0)
     wire.replies["gq"] = [error(429, headers={"retry-after": "5"}), completion({"items": []})]
     assert ai.screen_events([{"title": "x"}], [], []) == [] and slept == [6]

@@ -29,7 +29,7 @@ os.environ.update({
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from backend import app as appmod, auth, config, db, security  # noqa: E402
+from backend import app as appmod, auth, config, db, pacing, security  # noqa: E402
 
 appmod.app.state.no_scheduler = True
 PASSWORD = "Correct-horse-9-battery"
@@ -61,6 +61,7 @@ def module_database():
 @pytest.fixture(autouse=True)
 def fresh_rate_limits():
     security.reset_rate_limits()
+    pacing._blocked.clear()
 
 
 @pytest.fixture

@@ -12,10 +12,12 @@ import time
 FREE_MODEL_GAP = 6.0     # seconds between calls to a ":free" model: at most 10 a minute
 DEFAULT_COOLDOWN = 30.0  # when the service gives no hint
 MAX_COOLDOWN = 600.0
+BAD_KEY_PAUSE = 900.0    # a rejected key is left alone: repeated bad sign-ins can get an account banned
 
 _lock = threading.Lock()
 _next_free: dict[tuple, float] = {}
 _resting_until: dict[tuple, float] = {}
+_blocked: dict[tuple, tuple[float, str]] = {}  # not to be called at all until then, and why
 
 
 def _account(cfg) -> tuple:
@@ -50,7 +52,19 @@ def wait_turn(cfg) -> None:
         time.sleep(start - now)
 
 
-def finished(cfg, *, limited: bool, retry_after: float | None = None) -> None:
+def blocked_for(cfg) -> tuple[str, float] | None:
+    """(why, seconds left) while this provider must not be called: the service named a time to wait, or
+    rejected the key (which stops every model on that key). A new key or model is not blocked."""
+    now = time.monotonic()
+    with _lock:
+        for key in (_key(cfg), _account(cfg)):
+            until, why = _blocked.get(key, (0.0, ""))
+            if until > now:
+                return why, until - now
+    return None
+
+
+def finished(cfg, *, limited: bool, retry_after: float | None = None, bad_key: bool = False) -> None:
     key, account = _key(cfg), _account(cfg)
     with _lock:
         now = time.monotonic()
@@ -60,6 +74,10 @@ def finished(cfg, *, limited: bool, retry_after: float | None = None) -> None:
             _resting_until[key] = now + min(retry_after or DEFAULT_COOLDOWN, MAX_COOLDOWN)
         else:
             _resting_until.pop(key, None)
+        if bad_key:
+            _blocked[account] = now + BAD_KEY_PAUSE, "auth"
+        elif limited and retry_after:
+            _blocked[key] = now + min(retry_after, MAX_COOLDOWN), "rate_limit"
 
 
 def rested_first(chain: list) -> list:

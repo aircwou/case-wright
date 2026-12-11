@@ -137,6 +137,12 @@ def call_json(system: str, user: str, schema: dict, *, task: str = "writing", jo
             errors.append(providers.ProviderError(
                 "rate_limit", f"{cfg.name} has reached its daily request limit.", retry_after=wait))
             continue
+        blocked = pacing.blocked_for(cfg)
+        if blocked:
+            why, left = blocked
+            errors.append(providers.ProviderError(why, f"{cfg.name} rejected the API key.") if why == "auth" else
+                          providers.ProviderError(why, f"{cfg.name} has reached its usage limit.", retry_after=left))
+            continue
         adapter = None
         pacing.wait_turn(cfg)
         try:
@@ -151,7 +157,8 @@ def call_json(system: str, user: str, schema: dict, *, task: str = "writing", jo
         else:
             error = None
         pacing.finished(cfg, limited=error is not None and error.kind in ("rate_limit", "unavailable"),
-                        retry_after=error.retry_after if error else None)
+                        retry_after=error.retry_after if error else None,
+                        bad_key=error is not None and error.kind == "auth")
         if adapter is not None:
             providers.record_attempts(cfg, adapter, task=task, **who)
         if error is None:

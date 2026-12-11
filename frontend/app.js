@@ -104,7 +104,7 @@ const routes = [
   [/^#\/login$/, viewLogin, true], [/^#\/register(?:\/([^/]+))?$/, viewRegister, true], [/^#\/s\/(.+)$/, viewShared, true],
   [/^#\/privacy$/, viewPrivacy, true],
   [/^#\/?$/, viewHome], [/^#\/new$/, viewNew], [/^#\/cases$/, viewCases], [/^#\/case\/([\w]+)$/, viewCase],
-  [/^#\/monitor$/, viewMonitor], [/^#\/inbox$/, viewInbox], [/^#\/settings$/, viewSettings],
+  [/^#\/materials(?:\/([\w]+))?$/, (id) => viewMaterials(id)], [/^#\/monitor$/, viewMonitor], [/^#\/inbox$/, viewInbox], [/^#\/settings$/, viewSettings],
   [/^#\/help(?:\/([\w-]+))?$/, viewHelp],
 ];
 

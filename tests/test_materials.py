@@ -62,6 +62,13 @@ def test_new_case_with_materials(user_client, kinds):
     assert all(m["content"] and not m["outdated"] for m in made.values() if m)
 
 
+def test_case_list_says_what_has_been_made(user_client, ready_case):
+    assert user_client.get("/api/cases").json()[0]["made"] == []
+    user_client.post(f"/api/cases/{ready_case}/materials", json={"kinds": ["cards"]})
+    wait(user_client, ready_case)
+    assert user_client.get("/api/cases").json()[0]["made"] == ["cards"]
+
+
 def test_unknown_kind_is_refused(user_client, ready_case):
     for body in ({"kinds": ["poster"]}, {"kinds": []}):
         assert user_client.post(f"/api/cases/{ready_case}/materials", json=body).status_code == 422

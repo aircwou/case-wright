@@ -81,7 +81,9 @@ def _case_out(c: dict, full=True) -> dict:
 @router.get("/api/cases")
 def list_cases(user=Depends(auth.current_user)):
     rows = db.q("SELECT * FROM cases WHERE user_id=? ORDER BY updated_at DESC", (user["id"],))
-    return [_case_out(r, full=False) for r in rows]
+    made = db.q("""SELECT m.case_id, m.kind FROM case_materials m JOIN cases c ON c.id=m.case_id
+                   WHERE c.user_id=? AND COALESCE(m.content_json,'')<>''""", (user["id"],))
+    return [_case_out(r, full=False) | {"made": [m["kind"] for m in made if m["case_id"] == r["id"]]} for r in rows]
 
 
 @router.get("/api/cases/{cid}")

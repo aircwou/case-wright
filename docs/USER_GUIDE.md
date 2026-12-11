@@ -134,7 +134,7 @@ Three extras can be made from a case. None is made unless you ask.
 | **Classroom materials** | Discussions, group exercises, debates and decision challenges, a quiz with answers, reflection questions | You |
 
 * **With a new case:** tick what you want in Step 2. The case is written first, then the materials.
-* **For a case you already have:** open it, choose the **Learning materials** tab and click **Generate**.
+* **For a case you already have:** choose **Study materials** in the top menu, pick the case and click **Generate**. The **Learning materials** tab inside the case does the same.
 
 You can view, print, download as Word or **Regenerate** each one (regenerating replaces it). They can't be edited in
 Casewright: download the Word file to change the wording. If you edit the case afterwards, the tab says the materials

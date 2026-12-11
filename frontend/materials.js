@@ -68,14 +68,40 @@ function classroom(m) {
     ${bullets("Reflection questions", m.reflection_questions)}`;
 }
 
-/* ------------------------------------------------------------------ the case tab */
+/* ------------------------------------------------------------------ the Study materials page */
+// #/materials lists the finished cases; #/materials/<id> shows one case's materials.
+async function viewMaterials(cid) {
+  const nav = state.nav;
+  if (cid) {
+    const c = await api(`/api/cases/${cid}`);
+    if (nav !== state.nav) return;
+    if (c.status !== "ready") { location.hash = "#/case/" + c.id; return; }
+    app.innerHTML = `<header class="page-hero no-print"><a href="#/materials" class="crumb">← Study materials</a><h1>${esc(c.title)}</h1>
+      <div class="toolbar"><a class="btn ghost small" href="#/case/${c.id}">Open the case</a></div></header><div id="pane"></div>`;
+    return drawMaterials(c, $("#pane"));
+  }
+  const cases = (await api("/api/cases")).filter((c) => c.status === "ready");
+  if (nav !== state.nav) return;
+  app.innerHTML = `${hero("Study materials")}<div class="card">${cases.length
+    ? `<p class="muted">Study cards, role-play and classroom materials. Choose a case to view or make them.</p>
+      <input type="text" id="q" aria-label="Search your cases" placeholder="Search your cases…" style="margin-bottom:10px"><div id="list"></div>`
+    : `<div class="empty"><p>Materials are made from a finished case, and you have none yet.</p><a class="btn" href="#/new">Create a case</a></div>`}</div>`;
+  if (!cases.length) return;
+  const row = (c) => `<div class="case-item"><div><a href="#/materials/${c.id}">${esc(c.title)}</a>
+    <div class="small muted">${c.made.length ? esc(MATERIALS.filter(([k]) => c.made.includes(k)).map(([, name]) => name).join(" · ")) : "Nothing made yet"}</div></div>
+    <a class="btn ghost small" href="#/materials/${c.id}">${c.made.length ? "Open" : "Make"}</a></div>`;
+  const draw = () => { const q = $("#q").value.toLowerCase(); $("#list").innerHTML = cases.filter((c) => c.title.toLowerCase().includes(q)).map(row).join("") || `<p class="muted">No match.</p>`; };
+  $("#q").oninput = draw; draw();
+}
+
+/* ------------------------------------------------------------------ one case's materials (its tab and its page) */
 const working = (m) => m && (m.status === "pending" || m.status === "queued" || m.status === "running");
 
 async function drawMaterials(c, pane, show) {
   const nav = state.nav;
   const all = await api(`/api/cases/${c.id}/materials`);
-  // The professor may have moved to another page or tab while this was loading.
-  if (nav !== state.nav || !pane.isConnected || !$(".tabs button[data-t=materials].on")) return;
+  // The professor may have moved to another page or tab (which replaces the pane) while this was loading.
+  if (nav !== state.nav || !pane.isConnected) return;
   show = show || MATERIALS.map(([k]) => k).find((k) => all[k]?.content) || "";
   pane.innerHTML = `<p class="muted no-print">Optional extras made from this case. Making them never changes the case. Check them before you use them: they are AI-written drafts.</p>
     <div class="m-list no-print">${MATERIALS.map(([k, name, about]) => {

@@ -22,7 +22,7 @@ window.HELP = [
 
   { id: "materials", title: "Learning materials", html: `
     <h2>Optional extras for your class</h2>
-    <p>Nothing here is made unless you ask. Tick what you want in step 2 of a new case, or open any finished case and use the <b>Learning materials</b> tab.</p>
+    <p>Nothing here is made unless you ask. Tick what you want in step 2 of a new case, or make them later from <b>Study materials</b> in the top menu (or the <b>Learning materials</b> tab inside a case).</p>
     <ul>
       <li><b>Study cards</b>: revision cards with answers to reveal. You can share them with students.</li>
       <li><b>Role-play</b>: roles with private briefs, a timed flow, debrief questions and evaluation criteria.</li>

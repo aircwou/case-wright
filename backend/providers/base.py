@@ -52,8 +52,9 @@ class Adapter:
         self.attempts: list[Attempt] = []
 
     def complete_json(self, system: str, user: str, schema: dict, *, effort: str = "high",
-                      max_tokens: int = 32000) -> Result:
+                      max_tokens: int = 32000, check=None) -> Result:
         """Return a reply that matches `schema`, or raise ProviderError.
+        `check(data)` may list further problems with the content (field names only, never reply text).
         `effort` is a hint only; adapters without such an option ignore it.
         A reply that does not match is asked for once more, with the problems listed."""
         self.attempts = []
@@ -69,6 +70,8 @@ class Adapter:
             tokens_in += reply.input_tokens
             tokens_out += reply.output_tokens
             data, problems = jsonout.read(reply.text, schema)
+            if not problems and check:
+                problems = check(data)[:8]
             if not problems:
                 self._note(reply.model, reply.input_tokens, reply.output_tokens)
                 return Result(data, reply.model, tokens_in, tokens_out)

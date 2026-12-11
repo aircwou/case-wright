@@ -200,7 +200,27 @@ CREATE INDEX idx_usage_user ON usage (user_id, kind, created_at);
 CREATE INDEX idx_usage_kind ON usage (kind, created_at)
 """
 
-MIGRATIONS = [(1, "baseline", BASELINE), (2, "foundation", FOUNDATION)]
+# 3: optional learning materials made from a case, one current version per case and kind.
+MATERIALS = """
+CREATE TABLE case_materials (
+  case_id TEXT NOT NULL,
+  kind TEXT NOT NULL,                    -- cards | roleplay | classroom
+  status TEXT NOT NULL,                  -- pending (waits for the case) | queued | running | ready | failed
+  content_json TEXT,                     -- the last good version; kept if a new attempt fails
+  error TEXT NOT NULL DEFAULT '',
+  notice TEXT NOT NULL DEFAULT '',
+  retry_at {float},
+  source_hash TEXT NOT NULL DEFAULT '', -- of the case it was made from
+  provider TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '',
+  created_at {float} NOT NULL,
+  updated_at {float} NOT NULL,
+  PRIMARY KEY (case_id, kind)
+);
+ALTER TABLE cases ADD COLUMN share_cards INTEGER NOT NULL DEFAULT 0
+"""
+
+MIGRATIONS = [(1, "baseline", BASELINE), (2, "foundation", FOUNDATION), (3, "materials", MATERIALS)]
 
 
 def statements(script: str, dialect: str) -> list[str]:

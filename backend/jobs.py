@@ -1,17 +1,19 @@
-"""Background case generation so the professor can close the tab and come back.
+"""Background generation of cases and their learning materials, so the professor can close the tab and come back.
 
 One case is written at a time. Each finished stage is saved in case_stages, so trying again (or a
 restart) continues from the first unfinished one. When the AI services are at their limit or down,
 the case is set aside with an explanation and a time, and picked up again by a timer; the worker is
-free in the meantime.
+free in the meantime. Learning materials use the same worker, one job each ("<case id>/<kind>"),
+so that one failing leaves the others and the case alone.
 """
 import logging
 import threading
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
+from typing import Callable
 
-from . import ai, config, db, demo, llm, mailer, research, settings
+from . import ai, config, db, demo, llm, mailer, materials, research, settings
 
 log = logging.getLogger("casewright.jobs")
 _pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="casegen")
@@ -64,21 +66,20 @@ def _save_checkpoint(case_id: str, stage: str, output, who: dict) -> None:
     _waits.pop(case_id, None)  # progress was made
 
 
-def _wait_and_retry(case_id: str, error: llm.AIError) -> bool:
-    """Set the case aside until the AI services may work again. False if it has waited too often."""
-    n = _waits.get(case_id, 0)
+def _wait_and_retry(key: str, error: llm.AIError, save: Callable, what: str) -> bool:
+    """Set a job aside until the AI services may work again. False if it has waited too often.
+    `save(retry_at, notice)` records it."""
+    n = _waits.get(key, 0)
     if n >= MAX_WAITS:
         return False
-    _waits[case_id] = n + 1
+    _waits[key] = n + 1
     delay = min(max(error.retry_after or 0, min(MIN_WAIT * 2 ** min(n, 10), MAX_BACKOFF)), MAX_WAIT)
     at = db.now() + delay
     why = ("The AI service has reached its usage limit." if error.kind == "rate_limit"
            else "The AI service is not responding.")
-    _set(case_id, retry_at=at,
-         notice=f"{why} Writing will continue by itself at about "
-                f"{time.strftime('%H:%M UTC on %d %b', time.gmtime(at))}. Finished sections are saved; "
-                "you can close this page.")
-    _later(case_id, delay)
+    save(at, f"{why} Writing will continue by itself at about "
+             f"{time.strftime('%H:%M UTC on %d %b', time.gmtime(at))}. {what}")
+    _later(key, delay)
     return True
 
 
@@ -149,7 +150,13 @@ def _write(case_id: str, case: dict) -> None:
             c.execute("INSERT INTO case_versions (case_id,package_json,note,created_at) VALUES (?,?,?,?)",
                       (case_id, pj, "First draft generated", db.now()))
             c.execute("DELETE FROM case_stages WHERE case_id=?", (case_id,))  # a later retry rewrites
+            # Materials asked for with the case can start now that there is a case to make them from.
+            wanted = [r["kind"] for r in c.q(
+                "SELECT kind FROM case_materials WHERE case_id=? AND status='pending'", (case_id,))]
+            c.execute("UPDATE case_materials SET status='queued' WHERE case_id=? AND status='pending'", (case_id,))
         _waits.pop(case_id, None)
+        for kind in wanted:
+            _enqueue(f"{case_id}/{kind}")
     except _Gone:
         db.ex("DELETE FROM case_stages WHERE case_id=?", (case_id,))
         _waits.pop(case_id, None)
@@ -158,7 +165,9 @@ def _write(case_id: str, case: dict) -> None:
         _fail(case_id, DISABLED_MESSAGE)  # finished stages are kept for Try again
         return
     except llm.AIError as e:
-        if e.kind in ("rate_limit", "unavailable") and _wait_and_retry(case_id, e):
+        if e.kind in ("rate_limit", "unavailable") and _wait_and_retry(
+                case_id, e, lambda at, notice: _set(case_id, retry_at=at, notice=notice),
+                "Finished sections are saved; you can close this page."):
             return
         _fail(case_id, str(e))
         return
@@ -182,6 +191,61 @@ def _fail(case_id: str, message: str) -> None:
     _set(case_id, status="failed", error=message, stage="Stopped", notice="", retry_at=None)
 
 
+def _set_material(case_id: str, kind: str, **fields) -> None:
+    fields["updated_at"] = db.now()
+    cols = ", ".join(f"{k}=?" for k in fields)
+    db.ex(f"UPDATE case_materials SET {cols} WHERE case_id=? AND kind=?", (*fields.values(), case_id, kind))
+
+
+def run_material(case_id: str, kind: str) -> None:
+    key = f"{case_id}/{kind}"
+    row = db.q1("SELECT status FROM case_materials WHERE case_id=? AND kind=?", (case_id, kind))
+    case = db.q1("SELECT * FROM cases WHERE id=?", (case_id,))
+    if not row or not case or row["status"] not in ("queued", "running"):
+        _waits.pop(key, None)
+        return
+
+    def fail(message: str) -> None:
+        _waits.pop(key, None)
+        _set_material(case_id, kind, status="failed", error=message, notice="", retry_at=None)
+
+    if _disabled(case["user_id"]):
+        fail("This was stopped because the account was disabled.")
+        return
+    if case["status"] != "ready":  # the case is being written again: follow it
+        _set_material(case_id, kind, status="pending", notice="", retry_at=None)
+        return
+    _set_material(case_id, kind, status="running", error="", notice="", retry_at=None)
+    try:
+        package = db.loads(case["package_json"], {})
+        who = {"provider": "", "model": ""}
+        if settings.demo_mode():
+            content = demo.materials(kind, package)
+        else:
+            llm.answered_by.set(None)
+            with llm.attribution(user_id=case["user_id"], case_id=case_id):
+                content = materials.generate(kind, package, db.loads(case["context_json"], {}))
+            who = llm.answered_by.get() or who
+        _set_material(case_id, kind, status="ready", content_json=db.dumps(content),
+                      source_hash=materials.source_hash(package), **who)
+        _waits.pop(key, None)
+    except llm.AIError as e:
+        if e.kind in ("rate_limit", "unavailable") and _wait_and_retry(
+                key, e, lambda at, notice: _set_material(case_id, kind, status="queued", retry_at=at, notice=notice),
+                "You can close this page."):
+            return
+        fail(str(e))
+    except Exception:
+        log.error("Case %s: %s could not be made: %s", case_id, kind, traceback.format_exc())
+        fail("Something went wrong while writing this. Please try again.")
+
+
+def submit_material(case_id: str, kind: str) -> None:
+    """Start a row already marked queued."""
+    _waits.pop(f"{case_id}/{kind}", None)
+    _enqueue(f"{case_id}/{kind}")
+
+
 def _enqueue(case_id: str) -> None:
     _cancel_timer(case_id)
     with _lock:
@@ -191,13 +255,17 @@ def _enqueue(case_id: str) -> None:
     _pool.submit(_run_queued, case_id)
 
 
-def _run_queued(case_id: str) -> None:
+def _run_queued(key: str) -> None:
     with _lock:
-        _queued.discard(case_id)
+        _queued.discard(key)
+    case_id, _, kind = key.partition("/")
     try:
-        run_case(case_id)
+        if kind:
+            run_material(case_id, kind)
+        else:
+            run_case(case_id)
     except Exception:
-        log.error("Case %s could not be run: %s", case_id, traceback.format_exc())
+        log.error("Job %s could not be run: %s", key, traceback.format_exc())
 
 
 def submit(case_id: str) -> None:
@@ -209,7 +277,11 @@ def submit(case_id: str) -> None:
 def resume_interrupted() -> None:
     """Restart cases that were mid-generation when the server stopped or the host went to sleep.
     A case that was waiting for a limit keeps waiting until its time."""
-    for c in db.q("SELECT id, retry_at FROM cases WHERE status IN ('queued','running') ORDER BY created_at"):
+    waiting = db.q("SELECT id, retry_at FROM cases WHERE status IN ('queued','running') ORDER BY created_at")
+    waiting += [{"id": f"{m['case_id']}/{m['kind']}", "retry_at": m["retry_at"]} for m in db.q(
+        "SELECT case_id, kind, retry_at FROM case_materials WHERE status IN ('queued','running') "
+        "ORDER BY created_at")]
+    for c in waiting:
         delay = (c["retry_at"] or 0) - db.now()
         if delay > 0:
             _later(c["id"], min(delay, MAX_WAIT))

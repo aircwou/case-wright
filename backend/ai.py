@@ -28,7 +28,7 @@ SOURCE_JOBS = ("reading", "planning", "drafting", "exhibits", "checking")
 
 WRITER_SYSTEM = """You are a senior case writer at a leading business school, with decades of experience writing \
 decision-focused teaching cases in the tradition of the case method. You write for professors who will teach \
-the case in a 75 to 90 minute class.
+the case in a single class session.
 
 Principles you always follow:
 - A case centres on a named protagonist who faces a real, open decision at a specific moment. The case never \
@@ -58,6 +58,29 @@ def _ctx_block(ctx: dict) -> str:
 
 
 LENGTHS = {"short": "about 1,500 words", "standard": "about 3,000 words", "long": "about 5,000 words"}
+
+
+def session_minutes(ctx: dict) -> int:
+    """The class time a case is written for. A short case is offered as a 45-minute class."""
+    return 45 if ctx.get("length") == "short" else 80
+
+
+# What must not come back empty, so that a blank part is never saved as finished.
+REQUIRED = {
+    "blueprint": ("title", "decision_question", "options", "learning_objectives"),
+    "narrative": ("opening", "sections", "closing"),
+    "exhibits": ("stakeholders", "exhibits"),
+    "teaching_note": ("synopsis", "assignment_questions", "session_plan", "analysis"),
+}
+
+
+def empty_parts(part: str, data: dict) -> list[str]:
+    problems = [f"reply.{k} is empty" for k in REQUIRED[part] if not str(data.get(k) or "").strip()
+                or data.get(k) == []]
+    if part == "narrative":
+        problems += [f"reply.sections[{i}].body is empty" for i, s in enumerate(data.get("sections", []))
+                     if not s.get("body", "").strip()]
+    return problems
 
 
 def analyze_source(source_text: str, hint: dict | None = None) -> dict:
@@ -98,7 +121,8 @@ a plausible role-holder, and say so in background); the organisation (disguised=
 to disguise it); the decision date; the central dilemma; one crisp decision question the protagonist must answer; \
 2-4 genuinely defensible options with pros and cons; 3-5 measurable learning objectives; the frameworks a \
 professor could apply; a section outline for the case body (5-8 headings); and the courses it fits."""
-    return llm.call_json(WRITER_SYSTEM, user, BLUEPRINT_SCHEMA, job="planning", effort="high", max_tokens=20000)
+    return llm.call_json(WRITER_SYSTEM, user, BLUEPRINT_SCHEMA, job="planning", effort="high", max_tokens=20000,
+                         check=lambda d: empty_parts("blueprint", d))
 
 
 def write_narrative(source_text: str, analysis: dict, blueprint: dict, ctx: dict) -> dict:
@@ -125,7 +149,8 @@ the blueprint outline (industry background, company history, the situation, the 
 closing that returns to the protagonist and restates the decision without answering it. Refer to exhibits as \
 "Exhibit 1", "Exhibit 2" and so on where numbers would help (up to 5 exhibits). Use plain paragraphs separated \
 by blank lines; no markdown headings inside body text."""
-    return llm.call_json(WRITER_SYSTEM, user, NARRATIVE_SCHEMA, job="drafting", effort="high", max_tokens=48000)
+    return llm.call_json(WRITER_SYSTEM, user, NARRATIVE_SCHEMA, job="drafting", effort="high", max_tokens=48000,
+                         check=lambda d: empty_parts("narrative", d))
 
 
 def build_exhibits(source_text: str, analysis: dict, blueprint: dict, narrative: dict, ctx: dict) -> dict:
@@ -155,10 +180,12 @@ first; where you must fill gaps, produce realistic, internally consistent number
 are illustrative. Every row must have the same number of cells as `columns`. `kind` is one of: financials, \
 market, operations, customer, competitor, timeline, other. `source` names the source or says "Illustrative, \
 prepared by case writer"."""
-    return llm.call_json(WRITER_SYSTEM, user, EXHIBITS_SCHEMA, job="exhibits", effort="high", max_tokens=32000)
+    return llm.call_json(WRITER_SYSTEM, user, EXHIBITS_SCHEMA, job="exhibits", effort="high", max_tokens=32000,
+                         check=lambda d: empty_parts("exhibits", d))
 
 
 def write_teaching_note(blueprint: dict, narrative: dict, exhibits: dict, ctx: dict) -> dict:
+    minutes = session_minutes(ctx)
     user = f"""Write the instructor's teaching note for this case. It is confidential to faculty.
 
 <blueprint>
@@ -178,12 +205,13 @@ Teaching context:
 
 Include: a synopsis; target audience and placement in a course; learning objectives; 3-5 assignment questions \
 students prepare before class; recommended pre-reading (frameworks or classic articles, described generically if \
-unsure of exact citations); a session plan for an 80-minute class (segments with minutes adding up to 80, \
+unsure of exact citations); a session plan for a {minutes}-minute class (segments with minutes adding up to {minutes}, \
 discussion questions, and instructor notes on what to listen for); model answers for each assignment question \
 that use the exhibits and show the calculations; a board plan describing how to lay out the whiteboard; a \
 walkthrough of the key quantitative analysis; a possible epilogue (what happened, or how the professor can \
 update it); and a grading rubric with 4-5 criteria."""
-    return llm.call_json(WRITER_SYSTEM, user, TEACHING_SCHEMA, job="drafting", effort="high", max_tokens=48000)
+    return llm.call_json(WRITER_SYSTEM, user, TEACHING_SCHEMA, job="drafting", effort="high", max_tokens=48000,
+                         check=lambda d: empty_parts("teaching_note", d))
 
 
 def quality_review(source_text: str, package: dict) -> dict:
@@ -238,7 +266,7 @@ Professor's instruction: {instruction}
 Return the full revised `{part}` in the same structure. Change only what the instruction requires, and keep \
 everything consistent with the rest of the package."""
     return llm.call_json(WRITER_SYSTEM, user, PART_SCHEMAS[part], job=PART_JOBS[part], effort="high",
-                     max_tokens=48000)
+                     max_tokens=48000, check=lambda d: empty_parts(part, d))
 
 
 STAGES = [

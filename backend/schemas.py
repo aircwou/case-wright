@@ -84,3 +84,32 @@ SCREEN_SCHEMA = obj({
     "items": {"type": "array", "items": obj({
         "index": I, "score": I, "industry": S, "dilemma": S, "rationale": S})},
 })
+
+# Learning materials made from a finished case (materials.py).
+CARDS_SCHEMA = obj({
+    "cards": {"type": "array", "items": obj({"type": S, "front": S, "back": S, "basis": S})},
+})
+
+ROLEPLAY_SCHEMA = obj({
+    "title": S,
+    "scenario": S,
+    "background": S,
+    "learning_objectives": SL,
+    "roles": {"type": "array", "items": obj({
+        "name": S, "responsibilities": S, "public_context": S, "private_brief": S,
+        "objectives": SL, "constraints": SL})},
+    "decision_points": SL,
+    "tensions": SL,
+    "discussion_prompts": SL,
+    "flow": {"type": "array", "items": obj({"phase": S, "minutes": I, "activity": S})},
+    "instructor_guidance": S,
+    "debrief_questions": SL,
+    "evaluation": {"type": "array", "items": obj({"criterion": S, "excellent": S, "adequate": S, "weak": S})},
+})
+
+CLASSROOM_SCHEMA = obj({
+    "activities": {"type": "array", "items": obj({
+        "type": S, "title": S, "objective": S, "minutes": I, "instructions": S, "prompts": SL, "guidance": S})},
+    "quiz": {"type": "array", "items": obj({"question": S, "choices": SL, "answer": I, "explanation": S, "basis": S})},
+    "reflection_questions": SL,
+})

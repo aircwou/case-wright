@@ -14,7 +14,7 @@ You give Casewright a real-world business story. Casewright gives you back a ful
 | **Case narrative** | A story built around a named protagonist who must make a decision, with industry and company background, and a closing that restates the decision without answering it | Students |
 | **Exhibits** | 3 to 5 numbered tables (financials, market data, customer data, timelines) that students can calculate with | Students |
 | **Stakeholder perspectives** | 4 to 7 people or groups affected by the decision, their interests, positions and a short quote | Students |
-| **Teaching note** | Synopsis, learning objectives, assignment questions, an 80-minute session plan, model answers, a quantitative walkthrough, a board plan, an epilogue and a grading rubric | You only (unless you choose to share it) |
+| **Teaching note** | Synopsis, learning objectives, assignment questions, a session plan (45 minutes for a short case, otherwise 80), model answers, a quantitative walkthrough, a board plan, an epilogue and a grading rubric | You only (unless you choose to share it) |
 | **Quality check** | An automatic editorial review: does the case have a clear dilemma, do the numbers add up, which details were invented to make it teachable | You only |
 
 There are two ways to get a case:
@@ -96,7 +96,7 @@ It usually takes **3 to 8 minutes**, longer if an AI service is busy; a note on 
 
 Open the case from **Home** or **My cases**. The tabs across the top are:
 
-**Case · Exhibits · Stakeholders · Teaching note · Quality check · Source**
+**Case · Exhibits · Stakeholders · Teaching note · Learning materials · Quality check · Source**
 
 ### Edit by hand
 1. Click **✏️ Edit**. Everything you can change turns light yellow.
@@ -123,13 +123,31 @@ The Quality check lists any problems and, importantly, **every illustrative (inv
 
 ---
 
+## Learning materials (optional)
+
+Three extras can be made from a case. None is made unless you ask.
+
+| Material | What it contains | Who it is for |
+|---|---|---|
+| **Study cards** | About 20 to 30 question-and-answer cards on concepts, facts, frameworks, scenarios and takeaways, each naming the part of the case it comes from | Students |
+| **Role-play** | Scenario, objectives, roles with private briefs, a timed flow, debrief questions and evaluation criteria | You, with one handout per role |
+| **Classroom materials** | Discussions, group exercises, debates and decision challenges, a quiz with answers, reflection questions | You |
+
+* **With a new case:** tick what you want in Step 2. The case is written first, then the materials.
+* **For a case you already have:** open it, choose the **Learning materials** tab and click **Generate**.
+
+You can view, print, download as Word or **Regenerate** each one (regenerating replaces it). They can't be edited in
+Casewright: download the Word file to change the wording. If you edit the case afterwards, the tab says the materials
+were made from an earlier version. They are AI-written drafts, so check them before use. Each one counts towards a
+daily limit, and the case text is sent to the AI services to write it.
+
 ## 5. Share the case with students
 
 1. Click **🔗 Share with students**.
 2. Tick **Turn on the student link**, then click **Update**.
 3. Click **Copy link** and paste it into your LMS (Moodle, Canvas, Blackboard, Google Classroom), an email, or WhatsApp.
 
-Anyone who has the link can open it, so share it with care. Students open it in any browser without an account. They see the case, exhibits and stakeholder perspectives only. They never see the teaching note, unless you tick **Also include the teaching note** (meant for co-instructors). To stop sharing, untick the box and click **Update**; the link stops working immediately.
+Anyone who has the link can open it, so share it with care. Students open it in any browser without an account. They see the case, exhibits and stakeholder perspectives only. They never see the teaching note, unless you tick **Also include the teaching note** (meant for co-instructors). Tick **Also include the study cards** to let students revise with them; role-play briefs and quiz answers are never shared. To stop sharing, untick the box and click **Update**; the link stops working immediately.
 
 ## 6. Download or print
 
@@ -170,7 +188,7 @@ Each idea shows its score, headline, the possible dilemma and why it scored well
 ## 8. Your account, limits and review
 
 * **Password:** change it under **Settings**. If you forget it, your administrator gives you a temporary password; you must choose a new one when you first sign in with it.
-* **Limits:** there are daily limits on cases, revisions, source readings and news checks. The message tells you which one you reached and when to try again.
+* **Limits:** there are daily limits on cases, revisions, learning materials, source readings and news checks. The message tells you which one you reached and when to try again.
 * **Review:** AI can state wrong facts and figures. Read the whole case and check it against the source before teaching or sharing it.
 * **Notes on a case:** if part of a long source was summarised, or similar, a note appears above the case.
 

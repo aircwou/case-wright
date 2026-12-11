@@ -406,6 +406,7 @@ function drawContextStep() {
         <div class="field"><label for="c_language">Language</label><input type="text" id="c_language" value="English" list="l_lang"><datalist id="l_lang"><option value="English"><option value="Hindi"><option value="Spanish"><option value="French"><option value="German"><option value="Arabic"></datalist></div></div>
       <div class="field"><label for="c_focus">Anything else the case should emphasise? <span class="hint">(optional)</span></label>
         <textarea id="c_focus" rows="3" placeholder="e.g. Make students calculate customer lifetime value. Focus on ethical trade-offs."></textarea></div>
+      ${materialChoices()}
       <details><summary>See the text we read from your source</summary><div class="preview">${esc(s.text.slice(0, 6000))}${s.text.length > 6000 ? "\n…" : ""}</div></details>
       ${aiNotice()}
       <div class="actions"><button class="btn ghost" id="back">← Back</button><button class="btn big" id="go">✨ Write my case</button></div>
@@ -417,7 +418,7 @@ function drawContextStep() {
       audience: g("audience"), length: g("length"), disguise: g("disguise") === "yes" ? "Yes, disguise company and people names" : "", course: g("course"), language: g("language"), focus: g("focus") };
     const b = $("#go"); busy(b, true, "Starting…");
     try {
-      const r = await api("/api/cases", { method: "POST", json: { source_kind: s.kind, source_ref: s.ref || "", source_text: s.text, title: g("title"), context: ctx, analysis: s.analysis || null } });
+      const r = await api("/api/cases", { method: "POST", json: { source_kind: s.kind, source_ref: s.ref || "", source_text: s.text, title: g("title"), context: ctx, analysis: s.analysis || null, materials: chosenMaterials() } });
       location.hash = "#/case/" + r.id;
     } catch (e) { toast(e.message, true); busy(b, false); }
   };
@@ -446,6 +447,7 @@ function drawProgress(c) {
       <div class="progress"><div style="width:${Number(c.progress) || 0}%"></div></div>
       <p style="margin-top:10px"><span class="spinner dark"></span> <b>${esc(c.stage || "Starting")}</b> · ${Number(c.progress) || 0}%</p>
       <ul class="stage-list">${STAGES.map((s, i) => `<li class="${idx > i || c.progress === 100 ? "done" : idx === i ? "now" : ""}">${idx > i ? "✓" : idx === i ? "➜" : "○"} ${s}</li>`).join("")}</ul>
+      ${(c.materials || []).length ? `<p class="muted">After the case: ${c.materials.map(materialLabel).join(", ")}.</p>` : ""}
     </div>`;
   pollProgress(c, state.nav);
 }
@@ -476,11 +478,12 @@ function drawFailed(c) {
   $("#del").onclick = () => deleteCase(c);
 }
 
-const TABS = [["case", "Case"], ["exhibits", "Exhibits"], ["stakeholders", "Stakeholders"], ["tn", "Teaching note"], ["quality", "Quality check"], ["source", "Source"]];
+const TABS = [["case", "Case"], ["exhibits", "Exhibits"], ["stakeholders", "Stakeholders"], ["tn", "Teaching note"], ["materials", "Learning materials"], ["quality", "Quality check"], ["source", "Source"]];
 
 function drawCase(c, tab = "case") {
   const p = c.package;
   state.case = c; state.pkg = p; state.editing = false;
+  stopPoll(); // the materials tab starts its own
   app.innerHTML = `
     <header class="page-hero no-print">
       <a href="#/cases" class="crumb">← My cases</a><h1>${esc(c.title)}</h1>
@@ -587,6 +590,9 @@ function drawPane(tab) {
       <h2>Epilogue</h2>${ed("teaching_note.epilogue", tn.epilogue)}
       <h2>Assessment rubric</h2><div class="table-wrap"><table class="ex"><thead><tr><th>Criterion</th><th>Excellent</th><th>Adequate</th><th>Weak</th></tr></thead><tbody>
       ${(tn.rubric || []).map((r, i) => `<tr>${["criterion", "excellent", "adequate", "weak"].map((k) => `<td>${ed(`teaching_note.rubric.${i}.${k}`, r[k], "span")}</td>`).join("")}</tr>`).join("")}</tbody></table></div></div>`;
+  } else if (tab === "materials") {
+    pane.innerHTML = `<p class="muted"><span class="spinner dark"></span> Loading…</p>`;
+    drawMaterials(state.case, pane).catch((e) => { pane.innerHTML = `<div class="card"><p>${esc(e.message)}</p></div>`; });
   } else if (tab === "quality") {
     const q = p.quality || {};
     pane.innerHTML = `<div class="card"><div class="row" style="align-items:center"><div style="flex:0 0 auto"><div class="score-ring">${esc(q.overall_score ?? "–")}<span class="muted" style="font-size:1rem">/100</span></div></div>
@@ -644,17 +650,18 @@ const localUrl = (u) => (u ? u.replace(/^https?:\/\/[^/]+/, location.origin) : u
 function shareDialog() {
   const c = state.case; c.share_url = localUrl(c.share_url);
   const card = modal(`<h2>Share with students</h2>
-    <p class="muted">Students open the link in any browser. No account needed. Anyone who has the link can see the case and exhibits, and the teaching note only if you tick it. They never see the source. Review the case first.</p>
+    <p class="muted">Students open the link in any browser. No account needed. Anyone who has the link can see the case and exhibits, and the teaching note only if you tick it. Study cards are included only if you tick them. Role-play briefs, quiz answers and the source are never shared. Review the case first.</p>
     <p class="muted small">Turning the link off and on again creates a new link: links you have already handed out stop working.</p>
     <label style="display:flex;gap:10px;align-items:center;font-weight:500"><input type="checkbox" id="shOn" ${c.share_url ? "checked" : ""}> Turn on the student link</label>
     <label style="display:flex;gap:10px;align-items:center;font-weight:500;margin-top:10px"><input type="checkbox" id="shTn" ${c.share_teaching_note ? "checked" : ""}> Also include the teaching note <span class="hint">(only for co-instructors)</span></label>
+    <label style="display:flex;gap:10px;align-items:center;font-weight:500;margin-top:10px"><input type="checkbox" id="shCards" ${c.share_cards ? "checked" : ""}> Also include the study cards <span class="hint">(if you have made them)</span></label>
     <div id="shLink" style="margin-top:16px"></div>
     <div class="actions"><button class="btn" id="shSave">Update</button><button class="btn ghost" data-close>Close</button></div>`);
   const show = (url) => ($("#shLink").innerHTML = url ? `<div class="row"><input type="text" readonly value="${esc(url)}" id="shUrl"><button class="btn small" id="copy" style="flex:0 0 auto">Copy link</button></div>` : `<p class="muted">The link is off.</p>`) && url && ($("#copy").onclick = () => { navigator.clipboard.writeText(url); toast("Link copied. Paste it into your LMS or email."); });
   show(c.share_url);
   $("#shSave").onclick = async () => {
-    const r = await api(`/api/cases/${c.id}/share`, { method: "POST", json: { enabled: $("#shOn").checked, include_teaching_note: $("#shTn").checked } });
-    c.share_url = localUrl(r.share_url); c.share_teaching_note = $("#shTn").checked; show(c.share_url); toast(r.share_url ? "Student link is on." : "Student link turned off.");
+    const r = await api(`/api/cases/${c.id}/share`, { method: "POST", json: { enabled: $("#shOn").checked, include_teaching_note: $("#shTn").checked, include_cards: $("#shCards").checked } });
+    c.share_url = localUrl(r.share_url); c.share_teaching_note = $("#shTn").checked; c.share_cards = $("#shCards").checked; show(c.share_url); toast(r.share_url ? "Student link is on." : "Student link turned off.");
   };
 }
 
@@ -702,8 +709,10 @@ async function viewShared(token) {
     ${para(n.opening)}${(n.sections || []).map((x) => `<h2>${esc(x.heading)}</h2>${para(x.body)}`).join("")}<h2>The Decision</h2>${para(n.closing)}
     ${(ex.exhibits || []).map((e, i) => `<h2>Exhibit ${i + 1}: ${esc(e.title)}</h2><div class="table-wrap"><table class="ex"><thead><tr>${(e.columns || []).map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${(e.rows || []).map((r) => `<tr>${(e.columns || []).map((_, j) => `<td>${esc(r[j] ?? "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>${e.note ? `<div class="ex-note">Note: ${esc(e.note)}</div>` : ""}<div class="ex-note">Source: ${esc(e.source)}</div>`).join("")}
     ${(ex.stakeholders || []).length ? `<h2>Exhibit ${(ex.exhibits || []).length + 1}: Stakeholder perspectives</h2>${ex.stakeholders.map((x) => `<div class="stake"><h3>${esc(x.name)}</h3><div class="muted">${esc(x.role)}</div><p>${esc(x.interests)}</p><p class="quote">${esc(x.quote)}</p></div>`).join("")}` : ""}
+    ${s.cards ? `<h2>Study cards</h2><div id="sharedCards"></div>` : ""}
     ${tn ? sharedTeachingNote(tn) : ""}
   </div><p class="no-print muted small" style="text-align:center;margin-top:16px"><button class="linkbtn" id="printShared">Print or save as PDF</button> · Made with Casewright</p></div>`;
+  if (s.cards) cardViewer($("#sharedCards"), s.cards);
   $("#printShared").onclick = () => window.print();
 }
 

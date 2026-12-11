@@ -1,4 +1,4 @@
-"""Word (.docx) export of the student case and the teaching note."""
+"""Word (.docx) export of the student case, the teaching note and the learning materials."""
 import io
 import re
 
@@ -42,14 +42,94 @@ def _paras(doc, text):
             doc.add_paragraph(p.strip())
 
 
-def build_docx(case: dict, pkg: dict, include_case=True, include_tn=False, author: str = "") -> bytes:
-    case, pkg, author = _clean(dict(case)), _clean(pkg), _clean(author)
-    bp, nar = pkg.get("blueprint", {}), pkg.get("narrative", {})
-    ex, tn = pkg.get("exhibits", {}), pkg.get("teaching_note", {})
+def _new_document():
     doc = Document()
     st = doc.styles["Normal"]
     st.font.name = "Georgia"
     st.font.size = Pt(11)
+    return doc
+
+
+def _save(doc) -> bytes:
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+
+
+def _bullets(doc, label, items, level=2):
+    if items:
+        doc.add_heading(label, level)
+        for x in items:
+            doc.add_paragraph(x, style="List Bullet")
+
+
+def _rubric(doc, rows):
+    keys = ["criterion", "excellent", "adequate", "weak"]
+    _table(doc, {"columns": [k.title() for k in keys], "rows": [[r.get(k, "") for k in keys] for r in rows]})
+
+
+def build_material_docx(title: str, kind: str, content: dict) -> bytes:
+    title, m = _clean(title), _clean(content)
+    doc = _new_document()
+    if kind == "cards":
+        doc.add_heading(f"Study cards: {title}", 0)
+        for n, c in enumerate(m["cards"], 1):
+            doc.add_heading(f"{n}. {c['type'].replace('_', ' ').title()}", 2)
+            doc.add_paragraph().add_run(c["front"]).bold = True
+            _paras(doc, c["back"])
+            if c.get("basis"):
+                doc.add_paragraph(f"From: {c['basis']}").runs[0].font.size = Pt(9)
+    elif kind == "roleplay":
+        doc.add_heading(m["title"], 0)
+        doc.add_paragraph(f"Role-play for: {title}")
+        doc.add_heading("Scenario", 1); _paras(doc, m["scenario"])
+        doc.add_heading("Background", 1); _paras(doc, m["background"])
+        _bullets(doc, "Learning objectives", m["learning_objectives"], 1)
+        for role in m["roles"]:  # one handout per page
+            doc.add_page_break()
+            doc.add_heading(f"Role: {role['name']}", 1)
+            _paras(doc, role["responsibilities"])
+            _paras(doc, role["public_context"])
+            doc.add_heading("Private brief (only for this role)", 2); _paras(doc, role["private_brief"])
+            _bullets(doc, "Your objectives", role["objectives"])
+            _bullets(doc, "Your constraints", role["constraints"])
+        doc.add_page_break()
+        doc.add_heading("For the instructor", 1); _paras(doc, m["instructor_guidance"])
+        doc.add_heading("Suggested flow", 2)
+        for f in m["flow"]:
+            doc.add_paragraph(f"{f['phase']} ({f['minutes']} min): {f['activity']}", style="List Number")
+        _bullets(doc, "Decision points", m["decision_points"])
+        _bullets(doc, "Conflicting interests", m["tensions"])
+        _bullets(doc, "Discussion prompts", m["discussion_prompts"])
+        _bullets(doc, "Debrief questions", m["debrief_questions"])
+        doc.add_heading("Evaluation criteria", 2); _rubric(doc, m["evaluation"])
+    else:
+        doc.add_heading(f"Classroom materials: {title}", 0)
+        for a in m["activities"]:
+            doc.add_heading(f"{a['title']} ({a['minutes']} min)", 1)
+            doc.add_paragraph(f"{a['type']}. {a['objective']}")
+            _paras(doc, a["instructions"])
+            _bullets(doc, "Prompts", a["prompts"])
+            if a["guidance"]:
+                doc.add_heading("Instructor guidance", 2); _paras(doc, a["guidance"])
+        doc.add_heading("Knowledge check", 1)
+        for n, q in enumerate(m["quiz"], 1):
+            doc.add_paragraph().add_run(f"{n}. {q['question']}").bold = True
+            for i, choice in enumerate(q["choices"]):
+                doc.add_paragraph(f"{chr(65 + i)}. {choice}")
+        _bullets(doc, "Reflection questions", m["reflection_questions"], 1)
+        doc.add_page_break()
+        doc.add_heading("Answer key (instructor only)", 1)
+        for n, q in enumerate(m["quiz"], 1):
+            doc.add_paragraph(f"{n}. {chr(65 + q['answer'])}. {q['explanation']}")
+    return _save(doc)
+
+
+def build_docx(case: dict, pkg: dict, include_case=True, include_tn=False, author: str = "") -> bytes:
+    case, pkg, author = _clean(dict(case)), _clean(pkg), _clean(author)
+    bp, nar = pkg.get("blueprint", {}), pkg.get("narrative", {})
+    ex, tn = pkg.get("exhibits", {}), pkg.get("teaching_note", {})
+    doc = _new_document()
 
     if include_case:
         doc.add_heading(bp.get("title", case["title"]), 0)
@@ -126,6 +206,4 @@ def build_docx(case: dict, pkg: dict, include_case=True, include_tn=False, autho
                 for i, k in enumerate(["criterion", "excellent", "adequate", "weak"]):
                     cells[i].text = r.get(k, "")
 
-    buf = io.BytesIO()
-    doc.save(buf)
-    return buf.getvalue()
+    return _save(doc)

@@ -278,6 +278,7 @@ def slow_slot(group: str, user_id: str):
 _QUOTAS = {
     "case": ("limit_cases_per_user_day", "limit_cases_global_day", "new cases"),
     "refine": ("limit_refines_per_user_day", "limit_refines_global_day", "AI revisions"),
+    "material": ("limit_materials_per_user_day", "limit_materials_global_day", "learning materials"),
     "scan": ("limit_scans_per_user_day", "limit_scans_global_day", "manual scans"),
     "source_read": ("limit_source_reads_per_user_day", "limit_source_reads_global_day", "source readings"),
 }

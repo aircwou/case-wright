@@ -16,6 +16,7 @@ exactly one process.
 | **Case writing** | |
 | `jobs.py` | The background worker: saves each finished stage, waits and resumes |
 | `ai.py` | What the AI is asked: prompts, the six stages, long sources, news screening |
+| `materials.py` | Optional learning materials: prompts, content checks |
 | `schemas.py` | The JSON shapes the AI must return |
 | `research.py` | Source material for a news event (no AI) |
 | `demo.py` | Sample content for demo mode |
@@ -44,7 +45,7 @@ exactly one process.
 ## Front end (`frontend/`)
 
 Plain HTML, CSS and JavaScript with no build step. `index.html`, `app.js`, `help.js` and `styles.css` are the
-app; `admin.html`, `admin.js` and `admin.css` are the admin panel. The content security policy allows no inline
+app (`materials.js` holds the learning materials views); `admin.html`, `admin.js` and `admin.css` are the admin panel. The content security policy allows no inline
 scripts.
 
 The look follows [AIRC-THEME-PROMPT.md](AIRC-THEME-PROMPT.md): tokens and components are in `styles.css`,
@@ -55,6 +56,9 @@ The look follows [AIRC-THEME-PROMPT.md](AIRC-THEME-PROMPT.md): tokens and compon
 `routes/cases.py` creates the case → `jobs.py` picks it up → `ai.generate_package` runs the stages → each stage
 calls `llm.call_json` → an adapter in `providers/` talks to the service. A finished stage is stored, so a retry
 or a restart continues from there. When every provider is limited, the job is set aside and resumed later.
+
+Learning materials are rows in `case_materials`, one per case and kind, each its own job on the same worker. They
+are kept out of `package_json` so that saving, revising and versioning a case do not touch them.
 
 ## Rules to keep
 
@@ -80,6 +84,7 @@ and makes no real AI, email or network calls. To run against PostgreSQL, set `TE
 | File | Covers |
 |---|---|
 | `test_app.py` | Main flows end to end |
+| `test_materials.py` | Learning materials: both workflows, failures, access, sharing |
 | `test_foundation.py` | Database, migrations, settings, secrets |
 | `test_accounts.py`, `test_admin.py` | Accounts, limits, admin panel |
 | `test_providers.py`, `test_routing.py`, `test_pacing.py` | Adapters, failover, order, limits |

@@ -39,7 +39,7 @@ def test_migrates_legacy_sqlite_without_losing_data(tmp_path, monkeypatch):
         assert db.q1("SELECT COUNT(*) n FROM case_versions")["n"] == 1
         assert db.q1("SELECT user_id, kind FROM sessions") == {"user_id": "u1", "kind": "user"}
         assert auth.check_credentials("old@uni.edu", "secret123")
-        assert [r["version"] for r in db.q("SELECT version FROM schema_version ORDER BY version")] == [1, 2]
+        assert [r["version"] for r in db.q("SELECT version FROM schema_version ORDER BY version")] == [1, 2, 3]
         backups = list(tmp_path.glob("old.db.before-*.bak"))
         assert len(backups) == 1
         b = sqlite3.connect(backups[0])
@@ -60,7 +60,7 @@ def test_failed_migration_rolls_back(tmp_path, monkeypatch):
     legacy_database(path)
     db.reset_connection()
     monkeypatch.setattr(config, "DB_PATH", path)
-    monkeypatch.setattr(migrations, "MIGRATIONS", migrations.MIGRATIONS + [(3, "broken", "CREATE TABLE t (a); NOPE")])
+    monkeypatch.setattr(migrations, "MIGRATIONS", migrations.MIGRATIONS + [(4, "broken", "CREATE TABLE t (a); NOPE")])
     try:
         with pytest.raises(sqlite3.OperationalError):
             db.init()

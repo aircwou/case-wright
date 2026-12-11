@@ -114,10 +114,12 @@ def _failure(errors: list[providers.ProviderError]) -> AIError:
 
 
 def call_json(system: str, user: str, schema: dict, *, task: str = "writing", job: str = "",
-              model: str | None = None, effort: str = "high", max_tokens: int = 32000) -> dict:
+              model: str | None = None, effort: str = "high", max_tokens: int = 32000,
+              check: Callable[[dict], list[str]] | None = None) -> dict:
     """One AI call that must return JSON matching `schema`. The pipeline's only route to a model.
     `task` is "writing" or "screening" and `job` one of settings.JOBS; together they select the
     provider chain. Providers are tried in order, skipping any that has used its daily limit.
+    `check(data)` returns problems that make the reply unusable, such as empty required parts.
     `model` overrides the configured model for Anthropic only (model names differ elsewhere)."""
     chain = _chain(task, job)
     if not chain:
@@ -139,7 +141,8 @@ def call_json(system: str, user: str, schema: dict, *, task: str = "writing", jo
         pacing.wait_turn(cfg)
         try:
             adapter = providers.get_adapter(cfg)
-            result = adapter.complete_json(system, user, schema, effort=effort, max_tokens=max_tokens)
+            result = adapter.complete_json(system, user, schema, effort=effort, max_tokens=max_tokens,
+                                           **({"check": check} if check else {}))
         except providers.ProviderError as e:
             error = e
         except Exception as e:  # only the class name: the text could hold request details

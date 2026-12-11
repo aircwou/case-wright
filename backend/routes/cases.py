@@ -4,7 +4,7 @@ import secrets
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 
-from .. import ai, auth, config, db, demo, export, ingest, jobs, limits, llm, security, settings
+from .. import ai, auth, config, db, demo, export, ingest, jobs, limits, llm, materials, security, settings
 
 router = APIRouter()
 
@@ -50,6 +50,10 @@ def create_case(body: limits.CaseIn, user=Depends(auth.current_user)):
                  created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)""",
               (cid, user["id"], title[:200], "queued", body.source_kind, body.source_ref, body.source_text,
                db.dumps(ctx), t, t))
+        for kind in dict.fromkeys(body.materials):  # over a limit: the case is not created either
+            with security.quota("material", user["id"]):
+                db.ex("INSERT INTO case_materials (case_id,kind,status,created_at,updated_at) VALUES (?,?,?,?,?)",
+                      (cid, kind, "pending", t, t))
     jobs.submit(cid)
     return {"id": cid}
 
@@ -66,7 +70,9 @@ def _case_out(c: dict, full=True) -> dict:
                              "created_at", "updated_at", "share_teaching_note", "notice")}
     out["context"] = {k: v for k, v in db.loads(c["context_json"], {}).items() if not k.startswith("_")}
     out["share_url"] = f"{config.BASE_URL}/#/s/{c['share_token']}" if c["share_token"] else None
+    out["share_cards"] = c["share_cards"]
     if full:
+        out["materials"] = [m["kind"] for m in db.q("SELECT kind FROM case_materials WHERE case_id=?", (c["id"],))]
         out["package"] = db.loads(c["package_json"])
         out["source_text"] = c["source_text"]
     return out
@@ -86,8 +92,10 @@ def get_case(cid: str, user=Depends(auth.current_user)):
 def _stored_chars(user_id: str) -> int:
     row = db.q1("""SELECT (SELECT COALESCE(SUM(LENGTH(v.package_json)),0) FROM case_versions v
                            JOIN cases c ON c.id=v.case_id WHERE c.user_id=?)
-                        + (SELECT COALESCE(SUM(LENGTH(package_json)),0) FROM cases WHERE user_id=?) AS n""",
-                (user_id, user_id))
+                        + (SELECT COALESCE(SUM(LENGTH(package_json)),0) FROM cases WHERE user_id=?)
+                        + (SELECT COALESCE(SUM(LENGTH(m.content_json)),0) FROM case_materials m
+                           JOIN cases c ON c.id=m.case_id WHERE c.user_id=?) AS n""",
+                (user_id, user_id, user_id))
     return int(row["n"] or 0)
 
 
@@ -149,9 +157,13 @@ def refine(cid: str, body: limits.RefineIn, user=Depends(auth.current_user)):
         else:
             with llm.attribution(user_id=user["id"], case_id=cid):
                 new = llm.patiently(lambda: ai.refine_part(body.part, pkg[body.part], body.instruction, pkg))
-    pkg[body.part] = new
     title = str(new["title"])[:200] if body.part == "blueprint" and new.get("title") else None
-    _store_package(user["id"], cid, db.dumps(pkg), f"AI revision of {body.part}: {body.instruction[:120]}", title)
+    with db.tx(lock=f"storage:{user['id']}"):
+        # Read again: the AI call takes minutes, and edits saved meanwhile must not be written over.
+        latest = db.loads(_own_case(cid, user)["package_json"], {})
+        latest[body.part] = new
+        _store_package(user["id"], cid, db.dumps(latest), f"AI revision of {body.part}: {body.instruction[:120]}",
+                       title)
     return {"part": body.part, "value": new, "demo": settings.demo_mode()}
 
 
@@ -174,6 +186,7 @@ def delete_case(cid: str, user=Depends(auth.current_user)):
     _own_case(cid, user)
     db.ex("DELETE FROM case_versions WHERE case_id=?", (cid,))
     db.ex("DELETE FROM case_stages WHERE case_id=?", (cid,))
+    db.ex("DELETE FROM case_materials WHERE case_id=?", (cid,))
     db.ex("DELETE FROM cases WHERE id=?", (cid,))
     db.ex("UPDATE events SET status='new', case_id=NULL WHERE case_id=?", (cid,))
     return {"ok": True}
@@ -200,8 +213,8 @@ def restore(cid: str, vid: int, user=Depends(auth.current_user)):
 def share(cid: str, body: limits.ShareIn, user=Depends(auth.current_user)):
     c = _own_case(cid, user)
     token = (c["share_token"] or secrets.token_urlsafe(12)) if body.enabled else None
-    db.ex("UPDATE cases SET share_token=?, share_teaching_note=? WHERE id=?",
-          (token, int(body.include_teaching_note), cid))
+    db.ex("UPDATE cases SET share_token=?, share_teaching_note=?, share_cards=? WHERE id=?",
+          (token, int(body.include_teaching_note), int(body.include_cards), cid))
     return {"share_url": f"{config.BASE_URL}/#/s/{token}" if token else None}
 
 
@@ -218,7 +231,63 @@ def shared(token: str):
            "narrative": pkg.get("narrative"), "exhibits": pkg.get("exhibits")}
     if c["share_teaching_note"]:
         out["teaching_note"] = pkg.get("teaching_note")
+    if c["share_cards"]:  # role-play briefs and classroom answers are never shared
+        cards = _material_content(c["id"], "cards")
+        if cards:
+            out["cards"] = cards["cards"]
     return out
+
+
+# --------------------------------------------------------------------------- learning materials
+
+def _material_content(cid: str, kind: str) -> dict | None:
+    row = db.q1("SELECT content_json FROM case_materials WHERE case_id=? AND kind=?", (cid, kind))
+    return db.loads(row["content_json"]) if row else None
+
+
+def _materials_out(c: dict) -> dict:
+    rows = {r["kind"]: r for r in db.q("SELECT * FROM case_materials WHERE case_id=?", (c["id"],))}
+    current = materials.source_hash(db.loads(c["package_json"], {}))
+    out = {}
+    for kind in materials.KINDS:
+        r = rows.get(kind)
+        out[kind] = r and {
+            "status": r["status"], "error": r["error"], "notice": r["notice"], "updated_at": r["updated_at"],
+            "content": db.loads(r["content_json"]),
+            "outdated": bool(r["content_json"]) and r["source_hash"] != current}
+    return out
+
+
+@router.get("/api/cases/{cid}/materials")
+def get_materials(cid: str, user=Depends(auth.current_user)):
+    return _materials_out(_own_case(cid, user))
+
+
+@router.post("/api/cases/{cid}/materials")
+def make_materials(cid: str, body: limits.MaterialsIn, user=Depends(auth.current_user)):
+    """Queue the chosen materials for a finished case. The case itself is not changed."""
+    start = []
+    with db.tx(lock="quota:material"):  # two clicks start (and count) one attempt
+        if _own_case(cid, user)["status"] != "ready":
+            raise HTTPException(400, "This case is still being written.")
+        if _stored_chars(user["id"]) >= MAX_STORED_CHARS:
+            raise HTTPException(413, "Your saved cases have reached the storage limit. Delete a case you no longer "
+                                     "need, then try again.")
+        for kind in dict.fromkeys(body.kinds):
+            row = db.q1("SELECT status, content_json FROM case_materials WHERE case_id=? AND kind=?", (cid, kind))
+            if row and row["status"] in ("queued", "running"):
+                continue
+            if row and row["content_json"] and not body.replace:
+                raise HTTPException(409, f"{materials.KINDS[kind]}: already made. Choose Regenerate to replace it.")
+            with security.quota("material", user["id"]):
+                t = db.now()
+                db.ex("""INSERT INTO case_materials (case_id,kind,status,created_at,updated_at) VALUES (?,?,'queued',?,?)
+                         ON CONFLICT (case_id,kind) DO UPDATE SET status='queued', error='', notice='',
+                         retry_at=NULL, updated_at=excluded.updated_at""", (cid, kind, t, t))
+            start.append(kind)
+    for kind in start:
+        jobs.submit_material(cid, kind)
+    return _materials_out(_own_case(cid, user))
 
 
 @router.get("/api/cases/{cid}/export")
@@ -227,9 +296,16 @@ def export_docx(cid: str, part: str = "case", user=Depends(auth.current_user)):
     pkg = db.loads(c["package_json"], {})
     if not pkg:
         raise HTTPException(400, "This case isn't ready yet.")
-    data = export.build_docx(c, pkg, include_case=part in ("case", "all"), include_tn=part in ("tn", "all"),
-                             author=user["name"])
+    if part in materials.KINDS:
+        content = _material_content(cid, part)
+        if not content:
+            raise HTTPException(400, "That material hasn't been made yet.")
+        data = export.build_material_docx(c["title"], part, content)
+    else:
+        data = export.build_docx(c, pkg, include_case=part in ("case", "all"), include_tn=part in ("tn", "all"),
+                                 author=user["name"])
     slug = re.sub(r"[^A-Za-z0-9]+", "-", c["title"]).strip("-")[:60] or "case"
-    suffix = {"case": "", "tn": "-teaching-note", "all": "-full-package"}.get(part, "")
+    suffix = {"case": "", "tn": "-teaching-note", "all": "-full-package", "cards": "-study-cards",
+              "roleplay": "-role-play", "classroom": "-classroom"}.get(part, "")
     return Response(data, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                     headers={"Content-Disposition": f'attachment; filename="{slug}{suffix}.docx"'})

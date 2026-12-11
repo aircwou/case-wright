@@ -308,7 +308,7 @@ from SQLite to PostgreSQL.
 | `PORT` | `8000` | Port the container listens on (set by hosts such as Render) |
 
 Usage limits (rolling 24 hours) are set in the admin panel. Defaults: 5 cases per user and 20 in total,
-2 cases in progress per user, 20 revisions per user and 100 in total, 5 manual scans per user and 30 in total,
+2 cases in progress per user, 20 revisions per user and 100 in total, 15 learning materials per user and 60 in total, 5 manual scans per user and 30 in total,
 30 source readings per user and 100 in total.
 
 Fixed limits protect a small server:
@@ -337,6 +337,10 @@ blueprint, narrative, stakeholders and exhibits, teaching note, quality review. 
 retry continues where it stopped. If a provider is busy or over its limit, the next one in your order is tried,
 or the case waits and says so. Free tiers have low daily limits, and quality varies between models: try a few and
 read the results.
+
+Optional learning materials (study cards, role-play, classroom materials) are one further call each, made after the
+case is ready, from the case rather than the source. They use the drafting step's provider order and the same worker,
+so they wait their turn with cases.
 
 For news items whose article can't be read, Casewright gathers related news reports. If there is not enough
 material, it says so instead of writing the case.
@@ -368,9 +372,10 @@ Endpoints are under `/api`. The web app signs in with a session cookie. Errors a
 | PUT/DELETE | `/api/cases/{id}` | Save edits (creates a version), delete |
 | POST | `/api/cases/{id}/retry`, `/api/cases/{id}/refine` | Try again; AI revision of one part |
 | GET/POST | `/api/cases/{id}/versions`, `.../versions/{vid}/restore` | History |
-| POST | `/api/cases/{id}/share` | Student link on/off |
+| GET/POST | `/api/cases/{id}/materials` | Learning materials: status and content; generate or regenerate |
+| POST | `/api/cases/{id}/share` | Student link on/off, with or without study cards |
 | GET | `/api/shared/{token}` | Public student view |
-| GET | `/api/cases/{id}/export?part=case\|tn\|all` | Word export |
+| GET | `/api/cases/{id}/export?part=case\|tn\|all\|cards\|roleplay\|classroom` | Word export |
 | CRUD | `/api/watchlists`, POST `/api/watchlists/{id}/scan` | Event Monitor |
 | GET/POST | `/api/events`, `/api/events/{id}/draft`, `/api/events/{id}/dismiss` | Case ideas |
 | GET/POST | `/api/notifications`, `/api/notifications/read` | Inbox |

@@ -16,6 +16,7 @@ Built for faculty with little experience of AI: three steps, big buttons, plain 
 * Six-stage AI generation: analysis → blueprint → narrative → stakeholders and exhibits → teaching note → quality review
 * Review and edit in place, or "Improve with AI" with a plain-language instruction; full version history with restore
 * Share a student link (no login; teaching note hidden), download Word files, print or save as PDF
+* Optional learning materials from any case: study cards (can be shared with students), role-play and classroom activities
 
 **Method 2: Case-Worthy Event Monitor**
 * Watchlists of industries, keywords/companies, regions and extra RSS feeds

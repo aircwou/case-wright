@@ -20,6 +20,17 @@ window.HELP = [
       <li><b>Quality check</b>: what passed, what to watch, and every illustrative detail the AI added.</li>
     </ul>` },
 
+  { id: "materials", title: "Learning materials", html: `
+    <h2>Optional extras for your class</h2>
+    <p>Nothing here is made unless you ask. Tick what you want in step 2 of a new case, or open any finished case and use the <b>Learning materials</b> tab.</p>
+    <ul>
+      <li><b>Study cards</b>: revision cards with answers to reveal. You can share them with students.</li>
+      <li><b>Role-play</b>: roles with private briefs, a timed flow, debrief questions and evaluation criteria.</li>
+      <li><b>Classroom materials</b>: activities, debates, a quiz with answers and reflection questions.</li>
+    </ul>
+    <p>View, print or download each one as a Word file. <b>Regenerate</b> replaces it with a new version; to change the wording yourself, edit the Word file. The case is never changed.</p>
+    <div class="tip">These are AI-written drafts. Check them before class.</div>` },
+
   { id: "create", title: "Create a case (Method 1)", html: `
     <h2>Step 1: Choose your source</h2>
     <ul>
@@ -49,7 +60,7 @@ window.HELP = [
   { id: "share", title: "Share, download and print", html: `
     <h2>Share with students</h2>
     <ol><li>Click <b>🔗 Share with students</b>.</li><li>Tick <b>Turn on the student link</b> and click <b>Update</b>.</li><li>Click <b>Copy link</b> and paste it into your LMS, email or messaging group.</li></ol>
-    <p>Students don't need an account. They see the case, exhibits and stakeholders, but not the teaching note (unless you tick that box for co-instructors). Untick the link at any time to stop sharing.</p>
+    <p>Students don't need an account. They see the case, exhibits and stakeholders, but not the teaching note (unless you tick that box for co-instructors). Study cards are included only if you tick them. Untick the link at any time to stop sharing.</p>
     <h2>Download</h2>
     <p>Click <b>⬇️ Download</b> for Word files: the student case, the teaching note, or the full package. Choose <b>Print or save as PDF</b> to print the tab you're looking at.</p>` },
 

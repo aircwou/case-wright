@@ -1,4 +1,4 @@
-"""Usage records: user actions ("case", "refine", "scan", "source_read", counted for limits) and AI calls."""
+"""Usage records: user actions ("case", "refine", "material", "scan", "source_read", counted for limits) and AI calls."""
 from . import db
 
 AI_CALL = "ai_call"

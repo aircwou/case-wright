@@ -156,3 +156,37 @@ def screen(items, industries, keywords):
                     "dilemma": "What should leadership decide next? (demo scoring)",
                     "rationale": "Keyword-based demo score; add an AI provider for AI screening."})
     return out
+
+
+def materials(kind: str, pkg: dict) -> dict:
+    """Sample learning materials for the demo case or any other."""
+    time.sleep(0.2)
+    title = str((pkg.get("blueprint") or {}).get("title") or "this case")
+    if kind == "cards":
+        types = ["concept", "fact", "framework", "question", "scenario", "critical_thinking", "application", "takeaway"]
+        return {"cards": [{"type": t, "front": f"Sample {t.replace('_', ' ')} card on {title}",
+                           "back": "(Demo mode) An answer written from the case would appear here.",
+                           "basis": "Opening"} for t in types]}
+    if kind == "roleplay":
+        role = {"responsibilities": "Argue this view in the meeting.", "public_context": "Known to everyone.",
+                "private_brief": "(Demo mode, illustrative) Only this player knows this.",
+                "objectives": ["Protect your area"], "constraints": ["No extra budget"]}
+        return {"title": f"Sample role-play: {title}", "scenario": "The leadership team meets to decide.",
+                "background": "(Demo mode) Background drawn from the case.",
+                "learning_objectives": ["Argue a decision from another point of view"],
+                "roles": [{"name": "Decision maker", **role}, {"name": "Finance head", **role}],
+                "decision_points": ["Which option to recommend"], "tensions": ["Growth against margin"],
+                "discussion_prompts": ["What would change your mind?"],
+                "flow": [{"phase": "Preparation", "minutes": 15, "activity": "Read your brief"},
+                         {"phase": "Meeting", "minutes": 40, "activity": "Reach a decision"}],
+                "instructor_guidance": "Let the groups disagree before steering.",
+                "debrief_questions": ["Whose interests were left out?"],
+                "evaluation": [{"criterion": "Use of evidence", "excellent": "Cites exhibits",
+                                "adequate": "Some evidence", "weak": "Opinion only"}]}
+    activity = {"objective": "Apply the case", "minutes": 20, "instructions": "(Demo mode) Work in groups of four.",
+                "prompts": ["What matters most?"], "guidance": "Collect views on the board."}
+    return {"activities": [{"type": "Discussion", "title": "Opening discussion", **activity},
+                           {"type": "Debate", "title": "Option debate", **activity}],
+            "quiz": [{"question": f"Sample question {n}", "choices": ["First", "Second", "Third"], "answer": 0,
+                      "explanation": "(Demo mode) Why the first is right.", "basis": "Opening"} for n in (1, 2, 3)],
+            "reflection_questions": ["What would you have done?"]}

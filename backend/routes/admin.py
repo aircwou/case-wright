@@ -472,11 +472,12 @@ def usage_report(days: int = Query(7, ge=1, le=90), admin: dict = Admin):
     by_user: dict[str, dict] = {}
     for r in db.q("""SELECT g.user_id, g.kind, g.n, u.email
                      FROM (SELECT user_id, kind, COUNT(*) n FROM usage
-                           WHERE kind IN ('case','refine','scan','source_read') AND created_at>=?
+                           WHERE kind IN ('case','refine','material','scan','source_read') AND created_at>=?
                            GROUP BY user_id, kind) g
                      LEFT JOIN users u ON u.id=g.user_id ORDER BY u.email, g.user_id""", (since,)):
         row = by_user.setdefault(r["user_id"], {"user_id": r["user_id"], "email": r["email"] or "",
-                                                "case": 0, "refine": 0, "scan": 0, "source_read": 0})
+                                                "case": 0, "refine": 0, "material": 0, "scan": 0,
+                                                "source_read": 0})
         row[r["kind"]] = r["n"]
     errors = [{"created_at": r["created_at"], "provider": name_of(r["provider_id"]), "model": r["model"],
                "error": r["error"]}

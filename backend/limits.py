@@ -1,6 +1,6 @@
 """Input limits: request models for user content, field types and request-size protection."""
 import json
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import FastAPI
 from pydantic import AfterValidator, BaseModel, Field
@@ -102,6 +102,9 @@ def install(app: FastAPI) -> None:
     app.add_middleware(_BodyLimit)
 
 
+MaterialKind = Literal["cards", "roleplay", "classroom"]
+
+
 class CaseIn(BaseModel):
     source_kind: str = Field(max_length=20)
     source_ref: TitleStr = ""
@@ -109,6 +112,7 @@ class CaseIn(BaseModel):
     title: TitleStr = ""
     context: ContextDict = {}
     analysis: AnalysisDict | None = None
+    materials: list[MaterialKind] = Field([], max_length=3)
 
 
 class SaveIn(BaseModel):
@@ -125,6 +129,12 @@ class RefineIn(BaseModel):
 class ShareIn(BaseModel):
     enabled: bool
     include_teaching_note: bool = False
+    include_cards: bool = False
+
+
+class MaterialsIn(BaseModel):
+    kinds: list[MaterialKind] = Field(min_length=1, max_length=3)
+    replace: bool = False
 
 
 class WatchIn(BaseModel):

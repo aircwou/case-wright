@@ -84,6 +84,9 @@ SPEC = {
     "limit_active_cases_per_user": (lambda: 2, _count),
     "limit_refines_per_user_day": (lambda: 20, _count),
     "limit_refines_global_day": (lambda: 100, _count),
+    # One per learning material generated (study cards, role-play or classroom materials).
+    "limit_materials_per_user_day": (lambda: 15, _count),
+    "limit_materials_global_day": (lambda: 60, _count),
     "limit_scans_per_user_day": (lambda: 5, _count),
     "limit_scans_global_day": (lambda: 30, _count),
     "limit_source_reads_per_user_day": (lambda: 30, _count),

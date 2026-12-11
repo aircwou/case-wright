@@ -481,7 +481,7 @@ def test_overview_usage_and_audit(admin_client, make_user):
     u = admin_client.get("/api/admin/usage?days=7").json()
     assert u["by_provider"] == [{"provider_id": p["id"], "name": "OpenRouter", "calls": 2, "errors": 1,
                                  "input_tokens": 10, "output_tokens": 5}]
-    assert u["by_user"] == [{"user_id": uid, "email": "busy@uni.edu", "case": 1, "refine": 1, "scan": 0,
+    assert u["by_user"] == [{"user_id": uid, "email": "busy@uni.edu", "case": 1, "refine": 1, "material": 0, "scan": 0,
                              "source_read": 0}]
     assert u["recent_errors"][0]["error"] == "rate limit" and u["recent_errors"][0]["provider"] == "OpenRouter"
     assert admin_client.get("/api/admin/usage?days=0").status_code == 400

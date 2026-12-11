@@ -48,10 +48,10 @@ Click **New case**. Pick one of the four large tiles:
 
 | Tile | When to use it | What to do |
 |---|---|---|
-| 🔗 **Web link** | You have an online article | Paste the full address (it starts with `https://`) |
-| 📄 **Upload a file** | You have a PDF, Word file, text file, or a voice memo from your phone | Click the box and choose the file, or drag it in. Up to 25 MB |
-| 🎤 **Speak** | You want to describe a situation in your own words | Press the microphone, talk, press it again to stop. Correct the text if needed |
-| ⌨️ **Type or paste** | You have notes, or the article is behind a paywall | Paste or type at least a few sentences |
+| **Web link** | You have an online article | Paste the full address (it starts with `https://`) |
+| **Upload a file** | You have a PDF, Word file, text file, or a voice memo from your phone | Click the box and choose the file, or drag it in. Up to 25 MB |
+| **Speak** | You want to describe a situation in your own words | Press **Start speaking**, talk, then press **Stop**. Correct the text if needed |
+| **Type or paste** | You have notes, or the article is behind a paywall | Paste or type at least a few sentences |
 
 Then click **Continue**. Casewright reads the source. This takes 20 to 60 seconds.
 
@@ -75,7 +75,7 @@ Change anything that doesn't fit your course: click a box and pick from the list
 * **Course** and **Language**
 * **Anything else to emphasise**, in plain words, for example *"Make students calculate break-even"*
 
-Click **✨ Write my case**.
+Click **Write my case**.
 
 ### Step 3: Casewright writes the case
 
@@ -99,12 +99,12 @@ Open the case from **Home** or **My cases**. The tabs across the top are:
 **Case · Exhibits · Stakeholders · Teaching note · Learning materials · Quality check · Source**
 
 ### Edit by hand
-1. Click **✏️ Edit**. Everything you can change turns light yellow.
+1. Click **Edit**. Everything you can change turns light yellow.
 2. Click into any text and type, just like a word processor. Table cells in Exhibits are editable too.
 3. Click **Save changes**.
 
 ### Edit by asking the AI
-On the Case, Exhibits, Stakeholders and Teaching note tabs there is a box marked **✨ Improve with AI**. Type what you want in plain words and press the button. Examples:
+On the Case, Exhibits, Stakeholders and Teaching note tabs there is a box marked **Revise with AI**. Type what you want in plain words and press the button. Examples:
 
 * *"Make the opening more dramatic."*
 * *"Add a paragraph about the competitor's response."*
@@ -116,7 +116,7 @@ On the Case, Exhibits, Stakeholders and Teaching note tabs there is a box marked
 A revision takes 1 to 3 minutes.
 
 ### Earlier versions
-Every save and AI revision makes a version. Casewright keeps your first draft and the 19 newest versions of each case (fewer if your cases together become very large). Click **⋯** then pick an earlier version and press **Restore**.
+Every save and AI revision makes a version. Casewright keeps your first draft and the 19 newest versions of each case (fewer if your cases together become very large). Click **History** then pick an earlier version and press **Restore**.
 
 ### Check the Quality tab before teaching
 The Quality check lists any problems and, importantly, **every illustrative (invented) detail**. Casewright fills gaps to make a case teachable (for example a quote from the CFO, or a cost figure). These are always labelled. Read them, and change anything you're not comfortable presenting.
@@ -147,15 +147,15 @@ daily limit, and the case text is sent to the AI services to write it.
 
 ## 5. Share the case with students
 
-1. Click **🔗 Share with students**.
-2. Tick **Turn on the student link**, then click **Update**.
+1. Click **Share with students**.
+2. Tick **Turn on the student link**, then click **Save**.
 3. Click **Copy link** and paste it into your LMS (Moodle, Canvas, Blackboard, Google Classroom), an email, or WhatsApp.
 
-Anyone who has the link can open it, so share it with care. Students open it in any browser without an account. They see the case, exhibits and stakeholder perspectives only. They never see the teaching note, unless you tick **Also include the teaching note** (meant for co-instructors). Tick **Also include the study cards** to let students revise with them; role-play briefs and quiz answers are never shared. To stop sharing, untick the box and click **Update**; the link stops working immediately.
+Anyone who has the link can open it, so share it with care. Students open it in any browser without an account. The link opens as separate pages (overview, case, exhibits, stakeholders, your decision, plus any extras you include) with progress tracking, sortable exhibits and self-marked study cards; their progress and notes stay in their own browser. They see the case, exhibits and stakeholder perspectives only. They never see the teaching note, unless you tick **Also include the teaching note** (meant for co-instructors). Tick **Also include the study cards** to let students revise with them; role-play briefs and quiz answers are never shared. To stop sharing, untick the box and click **Save**; the link stops working immediately.
 
 ## 6. Download or print
 
-Click **⬇️ Download**:
+Click **Download**:
 
 * **Student case + exhibits (Word)**
 * **Teaching note only (Word)**
@@ -183,7 +183,7 @@ Every 6 hours Casewright reads the news for each watchlist, asks the AI to score
 
 ### Turn an idea into a case
 Each idea shows its score, headline, the possible dilemma and why it scored well.
-* **✨ Draft as case** starts Method 1 with that story as the source. Casewright reads the article, and if the site blocks it, researches the event from other reputable reports.
+* **Draft as case** starts Method 1 with that story as the source. Casewright reads the article, and if the site blocks it, researches the event from other reputable reports.
 * **Not interested** hides it.
 * Click the headline to read the original article.
 
@@ -206,7 +206,7 @@ Each idea shows its score, headline, the possible dilemma and why it scored well
 
 **The website link didn't work.** Many news sites block automated reading or have paywalls. Save the article as PDF (in your browser: Print, then Save as PDF) and upload it, or copy the text and use **Type or paste**.
 
-**The microphone button is missing.** Live dictation works in Chrome and Edge. In other browsers, record a voice memo on your phone and upload it, or type.
+**The Start speaking button is missing.** Live dictation works in Chrome and Edge. In other browsers, record a voice memo on your phone and upload it, or type.
 
 **How long does a case take?** Reading the source: under a minute. Writing the full package: 3 to 8 minutes.
 

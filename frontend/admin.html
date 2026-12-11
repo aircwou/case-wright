@@ -39,13 +39,6 @@
   <dialog id="dialog" class="admin-dialog"></dialog>
   <dialog id="reauth" class="admin-dialog"></dialog>
   <noscript><p class="banner">The administration page needs JavaScript.</p></noscript>
-  <svg class="defs" aria-hidden="true" width="0" height="0">
-    <filter id="airc-liquid-glass" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
-      <feTurbulence type="fractalNoise" baseFrequency="0.01 0.015" numOctaves="2" seed="7" result="noise"/>
-      <feGaussianBlur in="noise" stdDeviation="4" result="softNoise"/>
-      <feDisplacementMap in="SourceGraphic" in2="softNoise" scale="42" xChannelSelector="R" yChannelSelector="G"/>
-    </filter>
-  </svg>
   <script src="/static/theme.js"></script>
   <script src="/static/admin.js"></script>
 </body>

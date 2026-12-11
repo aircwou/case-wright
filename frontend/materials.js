@@ -24,12 +24,13 @@ const cardFace = (c, answer) => `<div class="small muted">${esc(words(c.type))}$
   <p class="front">${esc(c.front)}</p>${answer ? `<div class="back">${para(c.back)}</div>` : ""}`;
 
 // One card at a time on screen; every card with its answer on paper.
-function cardViewer(box, cards) {
+// `mine` (student pages only) keeps which cards the reader has marked as known.
+function cardViewer(box, cards, mine) {
   const types = [...new Set(cards.map((c) => c.type))];
   box.innerHTML = `<div class="no-print">
       <div class="field"><select class="f-type" aria-label="Type of card"><option value="">All cards</option>${types.map((t) => `<option value="${esc(t)}">${esc(words(t))}</option>`).join("")}</select></div>
       <div class="flash" aria-live="polite"></div>
-      <div class="actions"><button class="btn ghost small f-prev">← Previous</button><button class="btn small f-flip">Show answer</button><button class="btn ghost small f-next">Next →</button><span class="muted small f-count"></span></div>
+      <div class="actions"><button class="btn ghost small f-prev">← Previous</button><button class="btn small f-flip">Show answer</button><button class="btn ghost small f-next">Next →</button>${mine ? `<button class="btn ghost small f-know"></button>` : ""}<span class="muted small f-count"></span></div>
     </div>
     <div class="print-only">${cards.map((c) => `<div class="stake">${cardFace(c, true)}</div>`).join("")}</div>`;
   let shown = cards, i = 0, open = false;
@@ -37,11 +38,22 @@ function cardViewer(box, cards) {
     $(".flash", box).innerHTML = cardFace(shown[i], open);
     $(".f-flip", box).textContent = open ? "Hide answer" : "Show answer";
     $(".f-count", box).textContent = `Card ${i + 1} of ${shown.length}`;
+    if (!mine) return;
+    const known = mine.known.includes(shown[i].front);
+    $(".f-know", box).textContent = known ? "✓ Known" : "I know this";
+    $(".f-know", box).setAttribute("aria-pressed", String(known));
+    $(".f-count", box).textContent += ` · ${cards.filter((c) => mine.known.includes(c.front)).length} of ${cards.length} known`;
   };
   const move = (by) => { i = (i + by + shown.length) % shown.length; open = false; draw(); };
   $(".f-prev", box).onclick = () => move(-1);
   $(".f-next", box).onclick = () => move(1);
   $(".f-flip", box).onclick = () => { open = !open; draw(); };
+  if (mine) $(".f-know", box).onclick = () => {
+    const at = mine.known.indexOf(shown[i].front);
+    if (at < 0) mine.known.push(shown[i].front); else mine.known.splice(at, 1);
+    mine.save(); draw();
+  };
+  box.onkeydown = (e) => { if (e.target.tagName !== "SELECT" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) move(e.key === "ArrowLeft" ? -1 : 1); };
   $(".f-type", box).onchange = (e) => { shown = cards.filter((c) => !e.target.value || c.type === e.target.value); i = 0; open = false; draw(); };
   draw();
 }
@@ -98,7 +110,7 @@ const panelList = (p) => `<ul>${p.items.map((x) => `<li><b>${esc(x.label)}</b> $
 async function infographic(box, m) {
   box.innerHTML = `<div class="ig"><p class="ig-title">${esc(m.title)}</p><p class="ig-takeaway">${esc(m.takeaway)}</p>
     ${m.panels.map((p) => `<section class="ig-panel"><div class="case-head"><h3>${esc(p.title)}</h3>
-      <button class="btn ghost small no-print" hidden>⬇️ Image</button></div>
+      <button class="btn ghost small no-print" hidden>Save image</button></div>
       <div class="ig-art" aria-hidden="true"></div><div class="ig-text">${panelList(p)}</div></section>`).join("")}</div>`;
   const lib = await loadInfographicLibrary();
   $$(".ig-panel", box).forEach((section, i) => {
@@ -174,7 +186,7 @@ async function drawMaterials(c, pane, show) {
         ${working(m) ? "" : `<button class="btn ${m?.content ? "ghost " : ""}small" data-make="${k}">${m?.status === "failed" ? "Try again" : m?.content ? "Regenerate" : "Generate"}</button>`}</div></div>`;
     }).join("")}</div>
     ${aiNotice()}
-    ${all[show]?.content ? `<div class="doc"><div class="case-head"><h2 class="doc-title">${materialLabel(show)}</h2><button class="btn ghost small no-print" id="mPrint">🖨️ Print</button></div><div id="mBody"></div></div>` : ""}`;
+    ${all[show]?.content ? `<div class="doc"><div class="case-head"><h2 class="doc-title">${materialLabel(show)}</h2><button class="btn ghost small no-print" id="mPrint">Print</button></div><div id="mBody"></div></div>` : ""}`;
   const body = $("#mBody");
   if (body) {
     const content = all[show].content;

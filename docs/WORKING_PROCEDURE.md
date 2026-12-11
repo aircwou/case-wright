@@ -20,7 +20,7 @@ Use it as a printed checklist the first few times.
 | A7 | Read the summary and the case-potential score. Scores under 50 usually mean the story lacks a clear decision; consider a richer source | Step 2 | You're satisfied the story is teachable |
 | A8 | Check and correct the context: industry, function, protagonist role, maturity, geography | Step 2 | Fields match your course |
 | A9 | Choose students, case length, company names (real or disguised), course and language. Add any emphasis in plain words | Step 2 | All set |
-| A10 | Click **✨ Write my case** | Step 2 | Progress screen appears |
+| A10 | Click **Write my case** | Step 2 | Progress screen appears |
 | A11 | Wait 3 to 8 minutes, or close the page and wait for the Inbox/email message | Progress screen | Case opens on the **Case** tab |
 | A12 | If the case shows **Needs attention**, read the message and click **Try again**, or start again with a different source | Case page | Case is ready |
 
@@ -32,10 +32,10 @@ Use it as a printed checklist the first few times.
 | B2 | Open the **Quality check** tab. Read every item marked **!**, and the list of **illustrative (invented) details** | Quality tab | You know what was invented |
 | B3 | Open the **Source** tab and spot-check key figures against the source wording | Source tab | Figures verified |
 | B4 | Open **Exhibits**. Check that the numbers make sense and that totals add up | Exhibits tab | Exhibits verified |
-| B5 | Make small fixes by hand: **✏️ Edit**, change text, **Save changes** | Any tab | Saved message shown |
-| B6 | Make bigger changes with **✨ Improve with AI**: type an instruction and press the button | Case, Exhibits, Stakeholders, Teaching note | Revised content shown |
+| B5 | Make small fixes by hand: **Edit**, change text, **Save changes** | Any tab | Saved message shown |
+| B6 | Make bigger changes with **Revise with AI**: type an instruction and press the button | Case, Exhibits, Stakeholders, Teaching note | Revised content shown |
 | B7 | Read the **Teaching note**. Adjust the session plan to your class length and add your own questions | Teaching note tab | Plan fits your session |
-| B8 | If a revision went wrong, use **⋯ → Restore** to return to an earlier version | ⋯ menu | Earlier version back |
+| B8 | If a revision went wrong, use **History → Restore** to return to an earlier version | History | Earlier version back |
 | B9 | Approve: you're comfortable teaching the case as it stands | | Case approved |
 
 **Data rule:** never upload confidential or personal data; sources are sent to third-party AI services.
@@ -46,12 +46,12 @@ Use it as a printed checklist the first few times.
 
 | # | Action | Where | Done when |
 |---|---|---|---|
-| C1 | Click **🔗 Share with students**, tick **Turn on the student link**, click **Update** | Case page | A link appears |
+| C1 | Click **Share with students**, tick **Turn on the student link**, click **Save** | Case page | A link appears |
 | C2 | Leave **Also include the teaching note** unticked for students | Share dialog | |
 | C3 | Click **Copy link** and post it in your LMS, email or messaging group | Share dialog | Students have the link |
-| C4 | Alternatively, **⬇️ Download → Student case + exhibits (Word)** and upload the file to your LMS | Download dialog | File distributed |
+| C4 | Alternatively, **Download → Student case + exhibits (Word)** and upload the file to your LMS | Download dialog | File distributed |
 | C5 | Download **Teaching note only** for your own preparation | Download dialog | Saved on your computer |
-| C6 | After the course, turn the link off: untick **Turn on the student link**, click **Update** | Share dialog | Link no longer works |
+| C6 | After the course, turn the link off: untick **Turn on the student link**, click **Save** | Share dialog | Link no longer works |
 
 ## Procedure D: Let Casewright find cases for you (Method 2)
 
@@ -63,7 +63,7 @@ Use it as a printed checklist the first few times.
 | D4 | Click **Check now** to get the first ideas immediately | Watchlist | Ideas listed below |
 | D5 | From then on, Casewright scans every 6 hours and emails you a digest of new ideas | Automatic | Email/Inbox message received |
 | D6 | Open **Case ideas**. Read the headline, score, possible dilemma and rationale. Click the headline to read the original | Case ideas | |
-| D7 | Click **✨ Draft as case** on a promising idea | Case ideas | Progress screen appears |
+| D7 | Click **Draft as case** on a promising idea | Case ideas | Progress screen appears |
 | D8 | Continue with Procedure B (review) and Procedure C (share) | | |
 | D9 | Click **Not interested** on ideas you don't want, to keep the list clean | Case ideas | |
 | D10 | Too many or too few ideas? **Edit** the watchlist: raise or lower the minimum score, or change keywords | Watchlist | |

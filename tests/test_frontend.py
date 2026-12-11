@@ -259,6 +259,31 @@ def test_shared_view_shows_the_whole_teaching_note():
         assert word in out["html"], word
 
 
+def test_student_pages_remember_progress_and_sort_exhibits():
+    out = run_js("""
+    replies["/api/shared/tok"] = [200, { title: "T", author: "A", narrative: { opening: "O" },
+      exhibits: { exhibits: [{ title: "E", columns: ["n"], rows: [["1,000"], ["35"]] }] } }];
+    await go("#/s/tok");
+    out.first = el(".s-count").textContent;
+    await go("#/s/tok/exhibits");
+    out.second = el(".s-count").textContent;
+    out.fetches = calls.filter((p) => p === "/api/shared/tok").length;
+    out.pages = [...html().matchAll(/<section class="s-page" data-p="(\\w+)"/g)].map((m) => m[1]);
+    const cell = (v) => ({ cells: [{ textContent: v }] });
+    let rows = [cell("1,000"), cell("35"), cell("310")], attrs = {};
+    const body = { get rows() { return rows; }, append: (...r) => { rows = r; } };
+    const th = { cellIndex: 0, parentElement: { querySelectorAll: () => [] }, closest: () => ({ tBodies: [body] }),
+      getAttribute: (k) => attrs[k], setAttribute: (k, v) => { attrs[k] = v; }, removeAttribute: (k) => { delete attrs[k]; } };
+    ctx.th = th;
+    const order = () => { run("sortTable(th)"); return rows.map((x) => x.cells[0].textContent).join(" "); };
+    out.sorted = [order(), order(), order()];
+    """)
+    assert out["first"] == "Page 1 of 4 · 1 visited" and out["second"] == "Page 3 of 4 · 2 visited"
+    assert out["fetches"] == 1  # changing page does not load the case again
+    assert out["pages"] == ["start", "case", "exhibits", "decide"]
+    assert out["sorted"] == ["35 310 1,000", "1,000 310 35", "1,000 35 310"]
+
+
 def test_registration_password_change_and_notices():
     out = run_js("""
     await go("#/register/abc%20123");

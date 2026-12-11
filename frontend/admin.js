@@ -155,7 +155,7 @@ function showLogin(message = "") {
     h("h1", null, "Administrator sign-in"),
     field("Email", email), field("Password", password), field("Two-factor code", code, "6 digits from your authenticator app"),
     problem, h("div", { class: "actions" }, submit, h("a", { href: "/" }, "Back to Casewright")));
-  app.replaceChildren(h("div", { class: "panel-wrap landing" }, h("div", { class: "panel mesh-hero login-panel" }, form)));
+  app.replaceChildren(h("div", { class: "panel-wrap landing" }, h("div", { class: "panel login-panel" }, form)));
   email.focus();
 }
 
@@ -172,7 +172,8 @@ async function viewOverview() {
   const scan = o.last_scan;
   return [
     h("div", { class: "head" }, h("h1", null, "Overview")),
-    o.demo_mode ? h("p", { class: "warn" }, "Demo mode is on: people see sample cases and no AI service is called.") : null,
+    o.demo_mode ? h("p", { class: "warn" }, "Demo mode is on: people see sample cases and no AI service is called. To change this, ",
+      h("a", { href: "#providers" }, "add an AI provider"), " or see ", h("a", { href: "#settings" }, "Settings"), ".") : null,
     h("div", { class: "stats" },
       stat("Users", o.users.total), stat("Disabled users", o.users.disabled), stat("Administrators", o.users.admins),
       stat("Cases", o.cases.total), stat("Queued", o.cases.queued), stat("Being written", o.cases.running),
@@ -373,7 +374,7 @@ async function viewProviders() {
       h("div", { class: "jobs" }, data.jobs.filter((job) => job.id !== "visual").map((job) => jobCard(data.providers, job, data.routes[job.id] || []))),
     ] : null,
     data.providers.length ? data.providers.map((p) => providerCard(p,
-      (data.jobs || []).filter((job) => (data.routes[job.id] || []).includes(p.id)).map((job) => job.label))) : h("div", { class: "card empty" }, "No provider yet."),
+      (data.jobs || []).filter((job) => (data.routes[job.id] || []).includes(p.id)).map((job) => job.label))) : h("div", { class: "card empty" }, "No provider yet. Add one, test it, then switch it on."),
   ];
 }
 
@@ -529,7 +530,7 @@ async function viewAudit() {
     const page = (await api(`/audit?limit=${PAGE}${before}`)).entries;
     entries = entries.concat(page);
     body.replaceChildren(table(["When", "Who", "Action", "Target", "Details", "Address"],
-      entries.map((e) => [when(e.created_at), wrapCell(e.actor_email), e.action, wrapCell(e.target), wrapCell(JSON.stringify(e.detail)), e.ip]),
+      entries.map((e) => [when(e.created_at), wrapCell(e.actor_email), e.action, wrapCell(e.target), wrapCell(Object.keys(e.detail || {}).length ? JSON.stringify(e.detail) : ""), e.ip]),
       "Nothing recorded yet."),
     page.length === PAGE ? h("div", { class: "actions" }, button("Show older", load)) : "");
   };

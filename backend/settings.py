@@ -17,6 +17,7 @@ JOBS = {
     "drafting": "Case text and teaching note",
     "exhibits": "Stakeholders and exhibits",
     "checking": "Quality check",
+    "visual": "Visuals (infographics)",
 }
 
 

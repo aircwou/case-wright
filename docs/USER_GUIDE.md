@@ -125,6 +125,10 @@ The Quality check lists any problems and, importantly, **every illustrative (inv
 
 ## Learning materials (optional)
 
+**Infographic:** key figures, a chart, a timeline, stakeholders and options as graphics. Download each panel as an image, or print the page. The Word file holds the words only. To give it to students, tick **Also include the infographic** under **Share with students**.
+
+**Models (administrator):** under AI providers, **Content** is the order used for cases and study materials, and **Visuals** the order used for infographics. If Visuals is empty, Content is used. Each provider is tried in turn.
+
 Three extras can be made from a case. None is made unless you ask.
 
 | Material | What it contains | Who it is for |

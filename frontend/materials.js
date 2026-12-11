@@ -6,6 +6,7 @@ const MATERIALS = [
   ["cards", "Study cards", "Revision cards on the ideas, facts and judgement calls in the case."],
   ["roleplay", "Role-play", "Roles with private briefs, a timed flow, debrief and evaluation criteria."],
   ["classroom", "Classroom materials", "Group activities, debates, a quiz with answers and reflection questions."],
+  ["infographic", "Infographic", "Key figures, charts, a timeline and the options at a glance."],
 ];
 const materialLabel = (kind) => MATERIALS.find(([k]) => k === kind)[1];
 const words = (t) => String(t || "").replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
@@ -68,6 +69,64 @@ function classroom(m) {
     ${bullets("Reflection questions", m.reflection_questions)}`;
 }
 
+/* ------------------------------------------------------------------ infographic */
+// Drawn with AntV Infographic (frontend/vendor, MIT), loaded only when an infographic is opened.
+// The library's boxes have a fixed height and long text spills over: every text panel uses one card whose
+// height can be set, tall enough for the longest text materials.panels() lets through.
+const CARD = { template: "list-grid-badge-card", design: { item: { type: "badge-card", width: 260, height: 150 } } };
+const IG_FONT = "Poppins, Arial, sans-serif";
+let igLibrary = null;
+function loadInfographicLibrary() {
+  igLibrary = igLibrary || new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = "/static/vendor/infographic.min.js";
+    s.onload = () => {
+      // The library's own web fonts live on another company's server: use this site's font instead.
+      AntVInfographic.getFonts().forEach((f) => (f.fontWeight = {}));
+      AntVInfographic.setDefaultFont(IG_FONT);
+      resolve(AntVInfographic);
+    };
+    s.onerror = () => { s.remove(); igLibrary = null; reject(new Error("The drawing tool could not be loaded. Please try again.")); };
+    document.head.appendChild(s);
+  });
+  return igLibrary;
+}
+
+// The same words as the picture, for screen readers and in case it cannot be drawn.
+const panelList = (p) => `<ul>${p.items.map((x) => `<li><b>${esc(x.label)}</b> ${esc([x.value, x.detail].filter(Boolean).join(": "))}</li>`).join("")}</ul>`;
+
+async function infographic(box, m) {
+  box.innerHTML = `<div class="ig"><p class="ig-title">${esc(m.title)}</p><p class="ig-takeaway">${esc(m.takeaway)}</p>
+    ${m.panels.map((p) => `<section class="ig-panel"><div class="case-head"><h3>${esc(p.title)}</h3>
+      <button class="btn ghost small no-print" hidden>⬇️ Image</button></div>
+      <div class="ig-art" aria-hidden="true"></div><div class="ig-text">${panelList(p)}</div></section>`).join("")}</div>`;
+  const lib = await loadInfographicLibrary();
+  $$(".ig-panel", box).forEach((section, i) => {
+    const panel = m.panels[i], chart = panel.type === "chart", art = $(".ig-art", section);
+    if (chart) art.style.maxWidth = "760px";
+    try {
+      // Data is passed as an object, never as the library's text syntax, and without icons or images.
+      const drawing = new lib.Infographic({ container: art, width: "100%" });
+      drawing.render({ ...(chart ? { template: "chart-bar-plain-text" } : CARD), themeConfig: { base: { text: { "font-family": IG_FONT } }, item: { desc: { "font-size": 13 } } },
+        data: { items: panel.items.map((x) => chart ? { label: x.label, value: Number(x.value) }
+          : panel.type === "figures" ? { label: x.value, desc: [x.label, x.detail].filter(Boolean).join(". ") }  // the number heads its card
+          : { label: x.label, desc: x.detail }) } });
+      if (!art.querySelector("svg")) return;
+      $(".ig-text", section).classList.add("sr-only");
+      const button = $("button", section);
+      button.hidden = false;
+      button.onclick = async () => {
+        try {
+          const a = document.createElement("a");
+          a.href = await drawing.toDataURL({ type: "png", dpr: 3 });
+          a.download = `${panel.title.replace(/[^\p{L}\p{N}]+/gu, "-") || "infographic"}.png`;
+          a.click();
+        } catch { toast("The image could not be made. Use Print instead.", true); }
+      };
+    } catch (e) { console.error(e); art.remove(); }  // the list stays
+  });
+}
+
 /* ------------------------------------------------------------------ the Study materials page */
 // #/materials lists the finished cases; #/materials/<id> shows one case's materials.
 async function viewMaterials(cid) {
@@ -120,6 +179,7 @@ async function drawMaterials(c, pane, show) {
   if (body) {
     const content = all[show].content;
     if (show === "cards") cardViewer(body, content.cards);
+    else if (show === "infographic") infographic(body, content).catch((e) => toast(e.message, true));
     else body.innerHTML = show === "roleplay" ? rolePlay(content) : classroom(content);
     // Closed sections print as empty, so open them for the printer.
     $("#mPrint").onclick = () => { $$("details", body).forEach((d) => (d.open = true)); window.print(); };

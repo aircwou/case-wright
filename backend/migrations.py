@@ -220,7 +220,11 @@ CREATE TABLE case_materials (
 ALTER TABLE cases ADD COLUMN share_cards INTEGER NOT NULL DEFAULT 0
 """
 
-MIGRATIONS = [(1, "baseline", BASELINE), (2, "foundation", FOUNDATION), (3, "materials", MATERIALS)]
+SHARE_INFOGRAPHIC = """
+ALTER TABLE cases ADD COLUMN share_infographic INTEGER NOT NULL DEFAULT 0
+"""
+
+MIGRATIONS = [(1, "baseline", BASELINE), (2, "foundation", FOUNDATION), (3, "materials", MATERIALS), (4, "share_infographic", SHARE_INFOGRAPHIC)]
 
 
 def statements(script: str, dialect: str) -> list[str]:

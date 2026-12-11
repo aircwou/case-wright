@@ -113,3 +113,11 @@ CLASSROOM_SCHEMA = obj({
     "quiz": {"type": "array", "items": obj({"question": S, "choices": SL, "answer": I, "explanation": S, "basis": S})},
     "reflection_questions": SL,
 })
+
+INFOGRAPHIC_SCHEMA = obj({
+    "title": S,
+    "takeaway": S,
+    "panels": {"type": "array", "items": obj({
+        "type": S, "title": S, "items": {"type": "array", "items": obj({"label": S, "value": S, "detail": S})},
+    })},
+})

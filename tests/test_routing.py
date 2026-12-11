@@ -1,8 +1,7 @@
 """Per-job provider order and daily request limits. All replies are fake."""
 import pytest
 
-from backend import ai, auth, budgets, config, db, llm, provider_store, providers, schemas, settings, usage
-
+from backend import ai, auth, budgets, config, db, llm, provider_store, providers, schemas, settings, usage, materials
 SCHEMA = schemas.obj({"answer": schemas.S})
 KEY = "sk-test-0123456789abcdef"
 
@@ -93,11 +92,12 @@ def test_every_stage_names_a_known_job(monkeypatch):
               lambda: ai.write_narrative("s", {}, {}, {}), lambda: ai.build_exhibits("s", {}, {}, {}, {}),
               lambda: ai.write_teaching_note({}, {}, {}, {}), lambda: ai.quality_review("s", {})]
     stages += [lambda part=part: ai.refine_part(part, {}, "x", {}) for part in ai.PART_SCHEMAS]
+    stages += [lambda: materials.generate("infographic", {}, {})]
     for stage in stages:
         with pytest.raises(llm.AIError):
             stage()
     assert jobs == ["reading", "planning", "drafting", "exhibits", "drafting", "checking",
-                    "planning", "drafting", "exhibits", "drafting"]
+                    "planning", "drafting", "exhibits", "drafting", "visual"]
     assert set(jobs) == set(settings.JOBS)
 
 

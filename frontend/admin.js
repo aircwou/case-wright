@@ -186,7 +186,7 @@ async function viewOverview() {
   ];
 }
 
-const TASKS = { writing: "Case writing", screening: "News screening" };
+const TASKS = { writing: "Content", screening: "News screening" };
 const inOrder = (providers, task) => providers.filter((p) => p[task + "_priority"] !== null)
   .sort((a, b) => a[task + "_priority"] - b[task + "_priority"] || a.created_at - b.created_at);
 
@@ -207,7 +207,7 @@ function orderCard(providers, task) {
       up.hidden = i === 0;
       down.hidden = i === list.length - 1;
       return h("li", null, h("span", null, `${i + 1}. ${p.name}`), !p.enabled ? pill("off") : null, !p.has_key ? pill("no key", "failed") : null, up, down);
-    })) : h("p", { class: "muted" }, task === "writing" ? "No provider is chosen for case writing." : "No provider chosen: screening uses the writing providers."),
+    })) : h("p", { class: "muted" }, task === "writing" ? "No provider is chosen for content." : "No provider chosen: screening uses the content providers."),
     h("p", { class: "muted small" }, "The first one is tried first. The next is used when one is limited or unavailable."));
 }
 
@@ -236,7 +236,7 @@ function jobCard(providers, job, ids) {
       remove.setAttribute("aria-label", `Remove ${p.name} from ${job.label}`);
       up.hidden = i === 0;
       return h("li", null, h("span", null, `${i + 1}. ${p.name}`), !p.enabled ? pill("off") : null, !p.has_key ? pill("no key", "failed") : null, up, remove);
-    })) : h("p", { class: "muted small" }, "Uses the case writing order."),
+    })) : h("p", { class: "muted small" }, "Uses the content order."),
     others.length ? add : null);
 }
 
@@ -248,7 +248,7 @@ function providerCard(p, steps = []) {
     h("dl", null,
       row("Service", p.kind), row("Address", p.base_url),
       row("API key", p.has_key ? (p.key_last4 ? "stored, ends in " + p.key_last4 : "stored") : "none"),
-      row("Writing model", p.model_writing || "not set"),
+      row("Model", p.model_writing || "not set"),
       row("Screening model", p.model_screening || (p.model_writing ? "same as writing" : "not set")),
       row("Used for", [...Object.keys(TASKS).filter((t) => p[t + "_priority"] !== null).map((t) => TASKS[t]), ...steps].map((t) => t.toLowerCase()).join(", ") || "nothing"),
       p.used_today === undefined ? null : row("Requests, last 24 hours",
@@ -289,7 +289,7 @@ function providerForm(p) {
   const maxIn = input("p-maxin", { type: "number", min: 1000, max: 2000000, value: (p && p.max_input_chars) || "" });
   const maxOut = input("p-maxout", { type: "number", min: 256, max: 200000, value: (p && p.max_output_tokens) || "" });
   const dailyLimit = input("p-daily", { type: "number", min: 1, max: 1000000, value: (p && p.daily_limit) || "" });
-  const [forWritingRow, forWriting] = checkbox("p-for-writing", "Use for case writing", p ? p.writing_priority !== null : true);
+  const [forWritingRow, forWriting] = checkbox("p-for-writing", "Content: cases and study materials", p ? p.writing_priority !== null : true);
   const [forScreeningRow, forScreening] = checkbox("p-for-screening", "Use for news screening", p ? p.screening_priority !== null : true);
   const [enabledRow, enabled] = checkbox("p-enabled", "Switched on", p ? p.enabled : false);
   const [removeRow, removeKey] = checkbox("p-remove-key", "Remove the stored key", false);
@@ -345,7 +345,7 @@ function providerForm(p) {
     field("Service", kind), field("Name", name, "shown to users as the service receiving their material"), urlField,
     field("API key", key, p && p.has_key ? "leave empty to keep the stored key" : "stored encrypted and never shown again"),
     p && p.has_key ? removeRow : null,
-    field("Writing model", writing, "model ID exactly as the service writes it"),
+    field("Model", writing, "model ID exactly as the service writes it"),
     field("Screening model", screening, "optional"),
     forWritingRow, forScreeningRow, enabledRow,
     hasLimits ? field("Daily request limit", dailyLimit, "optional: the next provider is used once this many requests were sent in 24 hours") : null,
@@ -364,11 +364,13 @@ async function viewProviders() {
   return [
     h("div", { class: "head" }, h("h1", null, "AI providers"), button("Add provider", async () => providerForm(), "")),
     h("p", { class: "warn" }, "Users' material is sent to these services. Free tiers may keep it or use it for training (Google's unpaid Gemini terms say so, and restrict users in the EEA, UK and Switzerland). Check each service's terms."),
-    h("div", { class: "row" }, orderCard(data.providers, "writing"), orderCard(data.providers, "screening")),
+    h("div", { class: "row" }, orderCard(data.providers, "writing"),
+      (data.jobs || []).filter((job) => job.id === "visual").map((job) => jobCard(data.providers, job, data.routes[job.id] || [])),
+      orderCard(data.providers, "screening")),
     data.jobs && data.providers.length ? [
       h("h2", null, "Order for each step (optional)"),
-      h("p", { class: "muted small" }, "A step tries its own providers first, then the case writing order. For two models from one service, add one entry for each, with the same key. Entries that share a key share the daily count, and the smallest limit applies."),
-      h("div", { class: "jobs" }, data.jobs.map((job) => jobCard(data.providers, job, data.routes[job.id] || []))),
+      h("p", { class: "muted small" }, "A step tries its own providers first, then the content order. For two models from one service, add one entry for each, with the same key. Entries that share a key share the daily count, and the smallest limit applies."),
+      h("div", { class: "jobs" }, data.jobs.filter((job) => job.id !== "visual").map((job) => jobCard(data.providers, job, data.routes[job.id] || []))),
     ] : null,
     data.providers.length ? data.providers.map((p) => providerCard(p,
       (data.jobs || []).filter((job) => (data.routes[job.id] || []).includes(p.id)).map((job) => job.label))) : h("div", { class: "card empty" }, "No provider yet."),

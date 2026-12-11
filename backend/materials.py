@@ -10,11 +10,16 @@ import json
 import re
 
 from . import ai, llm
-from .schemas import CARDS_SCHEMA, CLASSROOM_SCHEMA, ROLEPLAY_SCHEMA
+from .schemas import CARDS_SCHEMA, CLASSROOM_SCHEMA, INFOGRAPHIC_SCHEMA, ROLEPLAY_SCHEMA
 
-KINDS = {"cards": "Study cards", "roleplay": "Role-play", "classroom": "Classroom materials"}
+KINDS = {"cards": "Study cards", "roleplay": "Role-play", "classroom": "Classroom materials",
+         "infographic": "Infographic"}
 CARD_TYPES = ("concept", "fact", "framework", "question", "scenario", "critical_thinking", "application", "takeaway")
 MIN_CARDS = 8
+PANEL_TYPES = ("figures", "chart", "timeline", "stakeholders", "options")
+MIN_PANELS = 2
+MAX_ITEMS = 6
+_NUMBER = re.compile(r"\d+(?:\.\d+)?")
 
 SYSTEM = """You are an experienced teaching-case instructor who turns a finished case into learning materials.
 
@@ -44,9 +49,18 @@ with its objective, timing, instructions, prompts and `guidance` for the instruc
 multiple-choice questions with 3 or 4 `choices`, where `answer` is the position of the correct choice counting \
 from 0 and `basis` is the one entry from <references> it draws on; and 3 to 5 reflection questions. Quiz \
 questions test understanding of the case, never which option the protagonist should choose.""",
+    "infographic": """Plan a one-page infographic that shows the case at a glance. Give 3 to 5 `panels`, each of a \
+different `type`: `figures` (3 to 6 key numbers: label, value such as "18%", one short detail); `chart` (3 to 6 \
+values of ONE measure in ONE unit: label, value as a plain number without unit or commas, detail empty; name the \
+unit in the panel title); `timeline` (3 to 6 events in order: label is the date or period, detail what happened); \
+`stakeholders` (3 to 6: label is who, detail what they want); `options` (2 to 4 choices open to the protagonist: \
+label names the option, detail its main trade-off). Use only numbers that appear in the case or exhibits: never \
+calculate, round or estimate new ones. Leave out a panel the case has no material for. Keep labels under 40 \
+characters and details under 90. `takeaway` is one sentence stating the dilemma, without answering it.""",
 }
 
-SCHEMAS = {"cards": CARDS_SCHEMA, "roleplay": ROLEPLAY_SCHEMA, "classroom": CLASSROOM_SCHEMA}
+SCHEMAS = {"cards": CARDS_SCHEMA, "roleplay": ROLEPLAY_SCHEMA, "classroom": CLASSROOM_SCHEMA,
+           "infographic": INFOGRAPHIC_SCHEMA}
 PARTS = ("blueprint", "narrative", "exhibits", "teaching_note")
 
 
@@ -75,7 +89,37 @@ def _reference(basis: str, refs: list[str]) -> str:
     return next((r for r in sorted(refs, key=len, reverse=True) if wanted.startswith(_plain(r) + " ")), "")
 
 
-def problems(kind: str, data: dict, refs: list[str]) -> list[str]:
+def _numbers(text: str) -> set[float]:
+    return {float(n) for n in _NUMBER.findall(re.sub(r"(?<=\d),(?=\d)", "", text))}
+
+
+def panels(data: dict, known: set[float] | None = None) -> list[dict]:
+    """The panels that can be drawn. Dropped: unknown or repeated types, empty items, items with a number
+    that is not in the case (`known`), chart values that are not numbers, and panels left with under 2 items."""
+    out: dict[str, dict] = {}
+    for panel in data["panels"]:
+        kind = _plain(panel["type"])
+        if kind not in PANEL_TYPES or kind in out:
+            continue
+        items = []
+        for item in panel["items"]:
+            x = {"label": item["label"].strip()[:60], "value": item["value"].strip()[:30],
+                 "detail": item["detail"].strip()[:140]}
+            if not x["label"] or (known is not None and not _numbers(" ".join(x.values())) <= known):
+                continue
+            if kind == "chart":
+                x["value"] = x["value"].replace(",", "")
+                if not _NUMBER.fullmatch(x["value"]):
+                    continue
+            elif kind == "figures" and not x["value"]:
+                continue
+            items.append(x)
+        if len(items) >= 2:
+            out[kind] = {"type": kind, "title": panel["title"].strip()[:80], "items": items[:MAX_ITEMS]}
+    return list(out.values())
+
+
+def problems(kind: str, data: dict, refs: list[str], known: set[float] | None = None) -> list[str]:
     """Why a reply of the right shape still can't be used. Field names only: this may be logged."""
     out: list[str] = []
 
@@ -93,7 +137,12 @@ def problems(kind: str, data: dict, refs: list[str]) -> list[str]:
         if lost > len(items) // 5:  # a stray one is blanked; many mean the reply ignored the case
             out.append(f"{where}[].basis must be copied from the references")
 
-    if kind == "cards":
+    if kind == "infographic":
+        need(data, "reply", "title", "takeaway")
+        if len(panels(data, known)) < MIN_PANELS:
+            out.append(f"reply.panels needs at least {MIN_PANELS} usable panels of the listed types, with at least "
+                       "2 items each and only numbers copied from the case")
+    elif kind == "cards":
         cards = data["cards"]
         if len(cards) < MIN_CARDS:
             out.append(f"reply.cards needs at least {MIN_CARDS} cards")
@@ -127,8 +176,10 @@ def problems(kind: str, data: dict, refs: list[str]) -> list[str]:
     return out
 
 
-def tidy(kind: str, data: dict, refs: list[str]) -> dict:
-    """Spell card types and references one way."""
+def tidy(kind: str, data: dict, refs: list[str], known: set[float] | None = None) -> dict:
+    """Spell card types and references one way; keep only the infographic panels that can be drawn."""
+    if kind == "infographic":
+        return data | {"panels": panels(data, known)}
     for c in data.get("cards", []):
         c["type"] = _plain(c["type"]).replace(" ", "_")
     for item in data.get("cards", []) + data.get("quiz", []):
@@ -137,8 +188,8 @@ def tidy(kind: str, data: dict, refs: list[str]) -> dict:
 
 
 def generate(kind: str, package: dict, ctx: dict) -> dict:
-    # Students see study cards, so the teaching note's model answers are not given to their writer.
-    parts = PARTS[:3] if kind == "cards" else PARTS
+    # Students may see study cards and infographics, so the teaching note's model answers are left out.
+    parts = PARTS[:3] if kind in ("cards", "infographic") else PARTS
     refs = references(package)
     user = f"""{PROMPTS[kind].replace('{minutes}', str(ai.session_minutes(ctx)))}
 
@@ -152,6 +203,7 @@ def generate(kind: str, package: dict, ctx: dict) -> dict:
 
 Teaching context:
 {ai._ctx_block(ctx)}"""
-    data = llm.call_json(SYSTEM, user, SCHEMAS[kind], job="drafting", effort="medium", max_tokens=32000,
-                         check=lambda d: problems(kind, d, refs))
-    return tidy(kind, data, refs)
+    known = _numbers(json.dumps({k: package.get(k) for k in parts}, ensure_ascii=False))
+    data = llm.call_json(SYSTEM, user, SCHEMAS[kind], job="visual" if kind == "infographic" else "drafting",
+                         effort="medium", max_tokens=32000, check=lambda d: problems(kind, d, refs, known))
+    return tidy(kind, data, refs, known)

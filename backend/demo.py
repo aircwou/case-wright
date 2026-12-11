@@ -183,6 +183,21 @@ def materials(kind: str, pkg: dict) -> dict:
                 "debrief_questions": ["Whose interests were left out?"],
                 "evaluation": [{"criterion": "Use of evidence", "excellent": "Cites exhibits",
                                 "adequate": "Some evidence", "weak": "Opinion only"}]}
+    if kind == "infographic":
+        def items(*rows):
+            return [{"label": a, "value": b, "detail": c} for a, b, c in rows]
+        return {"title": title, "takeaway": "(Demo mode) Sample figures, not taken from the case.", "panels": [
+            {"type": "figures", "title": "Key figures", "items": items(
+                ("Stores", "40", "Across three states"), ("Annual sales", "120 crore", "Last financial year"),
+                ("Shoppers lost", "18%", "Compared with a year earlier"))},
+            {"type": "chart", "title": "Sales (crore)", "items": items(
+                ("FY2023", "110", ""), ("FY2024", "134", ""), ("FY2025", "120", ""))},
+            {"type": "timeline", "title": "How it happened", "items": items(
+                ("2021", "", "Loyalty programme launched"), ("2023", "", "A rival opens nearby"),
+                ("2025", "", "The board asks for a plan"))},
+            {"type": "options", "title": "Options", "items": items(
+                ("Refresh stores", "", "Costly and slow"), ("Cut prices", "", "Hurts margin"),
+                ("Home delivery", "", "New skills needed"))}]}
     activity = {"objective": "Apply the case", "minutes": 20, "instructions": "(Demo mode) Work in groups of four.",
                 "prompts": ["What matters most?"], "guidance": "Collect views on the board."}
     return {"activities": [{"type": "Discussion", "title": "Opening discussion", **activity},

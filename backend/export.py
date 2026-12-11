@@ -79,6 +79,12 @@ def build_material_docx(title: str, kind: str, content: dict) -> bytes:
             _paras(doc, c["back"])
             if c.get("basis"):
                 doc.add_paragraph(f"From: {c['basis']}").runs[0].font.size = Pt(9)
+    elif kind == "infographic":  # the words only: the graphics are downloaded as images from the page
+        doc.add_heading(m["title"], 0)
+        _paras(doc, m["takeaway"])
+        for panel in m["panels"]:
+            _bullets(doc, panel["title"], [" - ".join(filter(None, (x["label"], x["value"], x["detail"])))
+                                           for x in panel["items"]], 1)
     elif kind == "roleplay":
         doc.add_heading(m["title"], 0)
         doc.add_paragraph(f"Role-play for: {title}")

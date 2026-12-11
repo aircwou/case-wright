@@ -236,7 +236,7 @@ table.ex th { background: var(--secondary); color: var(--muted-foreground); font
 .choose legend { font-weight: 600; font-size: 14px; padding: 0 4px; }
 .choose label { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; margin: 8px 0; }
 .choose label .hint { display: block; }
-.m-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-bottom: 16px; }
+.m-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 16px; }
 .m-list .card { display: flex; flex-direction: column; margin: 0; }
 .m-list .toolbar { margin-top: auto; }
 .flash { min-height: 200px; border: 1px solid var(--border); border-radius: var(--radius-card); padding: 20px 24px; background: var(--indigo-soft); overflow-wrap: anywhere; }
@@ -421,3 +421,14 @@ body:has(> .topbar:not([hidden]))::before { background:
   .handout { break-inside: avoid; }
   table.ex { page-break-inside: avoid; }
 }
+
+/* ------------------------------------------------------------------ infographic */
+.ig-title { font-size: 1.5rem; font-weight: 700; margin: 0; }
+.ig-takeaway { color: var(--muted-foreground, #555); margin: 4px 0 16px; }
+.ig-panel { background: #fff; border: 1px solid rgba(0,0,0,.08); border-radius: var(--radius); padding: 16px 20px; margin-bottom: 16px; break-inside: avoid; }
+.ig-panel h3 { margin: 0 0 8px; }
+.ig-art { margin: 0 auto; }
+.ig-art svg { display: block; width: 100%; height: auto; }
+/* Wide layouts would shrink to unreadable text on a phone: scroll them sideways instead. */
+@media screen and (max-width: 600px) { .ig-art { overflow-x: auto; } .ig-art svg { min-width: 560px; } }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

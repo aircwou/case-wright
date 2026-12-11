@@ -71,6 +71,7 @@ def _case_out(c: dict, full=True) -> dict:
     out["context"] = {k: v for k, v in db.loads(c["context_json"], {}).items() if not k.startswith("_")}
     out["share_url"] = f"{config.BASE_URL}/#/s/{c['share_token']}" if c["share_token"] else None
     out["share_cards"] = c["share_cards"]
+    out["share_infographic"] = c["share_infographic"]
     if full:
         out["materials"] = [m["kind"] for m in db.q("SELECT kind FROM case_materials WHERE case_id=?", (c["id"],))]
         out["package"] = db.loads(c["package_json"])
@@ -215,8 +216,8 @@ def restore(cid: str, vid: int, user=Depends(auth.current_user)):
 def share(cid: str, body: limits.ShareIn, user=Depends(auth.current_user)):
     c = _own_case(cid, user)
     token = (c["share_token"] or secrets.token_urlsafe(12)) if body.enabled else None
-    db.ex("UPDATE cases SET share_token=?, share_teaching_note=?, share_cards=? WHERE id=?",
-          (token, int(body.include_teaching_note), int(body.include_cards), cid))
+    db.ex("UPDATE cases SET share_token=?, share_teaching_note=?, share_cards=?, share_infographic=? WHERE id=?",
+          (token, int(body.include_teaching_note), int(body.include_cards), int(body.include_infographic), cid))
     return {"share_url": f"{config.BASE_URL}/#/s/{token}" if token else None}
 
 
@@ -237,6 +238,10 @@ def shared(token: str):
         cards = _material_content(c["id"], "cards")
         if cards:
             out["cards"] = cards["cards"]
+    if c["share_infographic"]:
+        drawing = _material_content(c["id"], "infographic")
+        if drawing:
+            out["infographic"] = drawing
     return out
 
 

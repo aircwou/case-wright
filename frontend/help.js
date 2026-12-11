@@ -27,6 +27,7 @@ window.HELP = [
       <li><b>Study cards</b>: revision cards with answers to reveal. You can share them with students.</li>
       <li><b>Role-play</b>: roles with private briefs, a timed flow, debrief questions and evaluation criteria.</li>
       <li><b>Classroom materials</b>: activities, debates, a quiz with answers and reflection questions.</li>
+      <li><b>Infographic</b>: key figures, a chart, a timeline and the options as graphics. Download each as an image or print the page. The Word file holds the words only. Numbers that are not in the case are left out. You can include it in the student link.</li>
     </ul>
     <p>View, print or download each one as a Word file. <b>Regenerate</b> replaces it with a new version; to change the wording yourself, edit the Word file. The case is never changed.</p>
     <div class="tip">These are AI-written drafts. Check them before class.</div>` },

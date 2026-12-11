@@ -50,7 +50,7 @@ def test_nothing_is_made_unless_asked(user_client):
     cid = new_case(user_client)
     case, made = wait(user_client, cid)
     assert case["status"] == "ready" and case["materials"] == []
-    assert made == {"cards": None, "roleplay": None, "classroom": None}
+    assert made == dict.fromkeys(materials.KINDS)
 
 
 @pytest.mark.parametrize("kinds", [["cards"], ["roleplay"], ["classroom"], ["cards", "roleplay", "classroom"]])
@@ -188,6 +188,10 @@ def test_share_gives_students_cards_only_when_ticked(user_client, ready_case):
         return user_client.get("/api/shared/" + r.json()["share_url"].split("/s/")[1]).json()
 
     assert "cards" not in shared()
+    user_client.post(f"/api/cases/{ready_case}/materials", json={"kinds": ["infographic"]})
+    wait(user_client, ready_case)
+    assert "infographic" not in shared()
+    assert shared(include_infographic=True)["infographic"]["panels"]
     out = shared(include_cards=True)
     assert len(out["cards"]) >= materials.MIN_CARDS
     assert "private_brief" not in json.dumps(out) and "quiz" not in out
@@ -250,7 +254,40 @@ def model(monkeypatch):
     return use
 
 
-@pytest.mark.parametrize("kind", list(materials.KINDS))
+def panel(kind, *items):
+    return {"type": kind, "title": kind, "items": [{"label": a, "value": b, "detail": c} for a, b, c in items]}
+
+
+def test_infographic_keeps_only_numbers_from_the_case():
+    known = materials._numbers("Sales of 1,20,000 in 2024 and 150 in 2025; 40 stores.")
+    data = {"panels": [
+        panel("chart", ("2024", "1,20,000", ""), ("2025", "150", ""), ("2026", "999", ""), ("x", "many", "")),
+        panel("figures", ("Stores", "40", ""), ("Invented", "73%", "")),
+        panel("options", ("Cut prices", "", "Hurts margin"), ("Deliver", "", "New skills")),
+        panel("options", ("Again", "", ""), ("Twice", "", "")),
+        panel("poster", ("a", "", ""), ("b", "", ""))]}
+    kept = materials.panels(data, known)
+    assert [p["type"] for p in kept] == ["chart", "options"]  # "figures" is left with one item
+    assert [x["value"] for x in kept[0]["items"]] == ["120000", "150"]
+    assert materials.problems("infographic", {"title": "t", "takeaway": "t", **data}, [], known) == []
+    assert materials.problems("infographic", {"title": "t", "takeaway": "t", "panels": data["panels"][1:2]}, [], known)
+
+
+def test_infographic_uses_the_visual_job_without_the_teaching_note(monkeypatch):
+    seen = {}
+
+    def fake(system, user, schema, *, job, check, **kw):
+        data = {"title": "t", "takeaway": "t", "panels": [
+            panel("options", ("A", "", "x"), ("B", "", "y")), panel("stakeholders", ("C", "", "x"), ("D", "", "y"))]}
+        seen.update(job=job, user=user, problems=check(data))
+        return data
+
+    monkeypatch.setattr(llm, "call_json", fake)
+    assert len(materials.generate("infographic", PACKAGE, {})["panels"]) == 2
+    assert seen["job"] == "visual" and seen["problems"] == [] and "model_answer" not in seen["user"]
+
+
+@pytest.mark.parametrize("kind", ["cards", "roleplay", "classroom"])
 def test_generate_accepts_a_good_reply(model, kind):
     prompts = model(demo.materials(kind, PACKAGE))
     out = materials.generate(kind, PACKAGE, {"length": "short"})

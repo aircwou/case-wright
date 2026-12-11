@@ -650,18 +650,19 @@ const localUrl = (u) => (u ? u.replace(/^https?:\/\/[^/]+/, location.origin) : u
 function shareDialog() {
   const c = state.case; c.share_url = localUrl(c.share_url);
   const card = modal(`<h2>Share with students</h2>
-    <p class="muted">Students open the link in any browser. No account needed. Anyone who has the link can see the case and exhibits, and the teaching note only if you tick it. Study cards are included only if you tick them. Role-play briefs, quiz answers and the source are never shared. Review the case first.</p>
+    <p class="muted">Students open the link in any browser. No account needed. Anyone who has the link can see the case and exhibits, and the teaching note only if you tick it. Study cards and the infographic are included only if you tick them. Role-play briefs, quiz answers and the source are never shared. Review the case first.</p>
     <p class="muted small">Turning the link off and on again creates a new link: links you have already handed out stop working.</p>
     <label style="display:flex;gap:10px;align-items:center;font-weight:500"><input type="checkbox" id="shOn" ${c.share_url ? "checked" : ""}> Turn on the student link</label>
     <label style="display:flex;gap:10px;align-items:center;font-weight:500;margin-top:10px"><input type="checkbox" id="shTn" ${c.share_teaching_note ? "checked" : ""}> Also include the teaching note <span class="hint">(only for co-instructors)</span></label>
     <label style="display:flex;gap:10px;align-items:center;font-weight:500;margin-top:10px"><input type="checkbox" id="shCards" ${c.share_cards ? "checked" : ""}> Also include the study cards <span class="hint">(if you have made them)</span></label>
+    <label style="display:flex;gap:10px;align-items:center;font-weight:500;margin-top:10px"><input type="checkbox" id="shIg" ${c.share_infographic ? "checked" : ""}> Also include the infographic <span class="hint">(if you have made it)</span></label>
     <div id="shLink" style="margin-top:16px"></div>
     <div class="actions"><button class="btn" id="shSave">Update</button><button class="btn ghost" data-close>Close</button></div>`);
   const show = (url) => ($("#shLink").innerHTML = url ? `<div class="row"><input type="text" readonly value="${esc(url)}" id="shUrl"><button class="btn small" id="copy" style="flex:0 0 auto">Copy link</button></div>` : `<p class="muted">The link is off.</p>`) && url && ($("#copy").onclick = () => { navigator.clipboard.writeText(url); toast("Link copied. Paste it into your LMS or email."); });
   show(c.share_url);
   $("#shSave").onclick = async () => {
-    const r = await api(`/api/cases/${c.id}/share`, { method: "POST", json: { enabled: $("#shOn").checked, include_teaching_note: $("#shTn").checked, include_cards: $("#shCards").checked } });
-    c.share_url = localUrl(r.share_url); c.share_teaching_note = $("#shTn").checked; c.share_cards = $("#shCards").checked; show(c.share_url); toast(r.share_url ? "Student link is on." : "Student link turned off.");
+    const r = await api(`/api/cases/${c.id}/share`, { method: "POST", json: { enabled: $("#shOn").checked, include_teaching_note: $("#shTn").checked, include_cards: $("#shCards").checked, include_infographic: $("#shIg").checked } });
+    c.share_url = localUrl(r.share_url); c.share_teaching_note = $("#shTn").checked; c.share_cards = $("#shCards").checked; c.share_infographic = $("#shIg").checked; show(c.share_url); toast(r.share_url ? "Student link is on." : "Student link turned off.");
   };
 }
 
@@ -709,10 +710,12 @@ async function viewShared(token) {
     ${para(n.opening)}${(n.sections || []).map((x) => `<h2>${esc(x.heading)}</h2>${para(x.body)}`).join("")}<h2>The Decision</h2>${para(n.closing)}
     ${(ex.exhibits || []).map((e, i) => `<h2>Exhibit ${i + 1}: ${esc(e.title)}</h2><div class="table-wrap"><table class="ex"><thead><tr>${(e.columns || []).map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${(e.rows || []).map((r) => `<tr>${(e.columns || []).map((_, j) => `<td>${esc(r[j] ?? "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>${e.note ? `<div class="ex-note">Note: ${esc(e.note)}</div>` : ""}<div class="ex-note">Source: ${esc(e.source)}</div>`).join("")}
     ${(ex.stakeholders || []).length ? `<h2>Exhibit ${(ex.exhibits || []).length + 1}: Stakeholder perspectives</h2>${ex.stakeholders.map((x) => `<div class="stake"><h3>${esc(x.name)}</h3><div class="muted">${esc(x.role)}</div><p>${esc(x.interests)}</p><p class="quote">${esc(x.quote)}</p></div>`).join("")}` : ""}
+    ${s.infographic ? `<h2>Infographic</h2><div id="sharedInfographic"></div>` : ""}
     ${s.cards ? `<h2>Study cards</h2><div id="sharedCards"></div>` : ""}
     ${tn ? sharedTeachingNote(tn) : ""}
   </div><p class="no-print muted small" style="text-align:center;margin-top:16px"><button class="linkbtn" id="printShared">Print or save as PDF</button> · Made with Casewright</p></div>`;
   if (s.cards) cardViewer($("#sharedCards"), s.cards);
+  if (s.infographic) infographic($("#sharedInfographic"), s.infographic).catch((e) => toast(e.message, true));
   $("#printShared").onclick = () => window.print();
 }
 

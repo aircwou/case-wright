@@ -12,3 +12,4 @@ local-docs/
 .worktrees/
 .neon
 node_modules/
+.claude/

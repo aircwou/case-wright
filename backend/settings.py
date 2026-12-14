@@ -1,10 +1,13 @@
 """Settings an administrator can change while the app is running.
 
-Values are read from the database on every call, so a change applies at once.
+All saved values are read together and kept for a few seconds (one database round trip instead of
+one per setting). A change made here applies at once; one made in another process within
+CACHE_SECONDS later.
 A value that was never saved falls back to its default (some defaults come from the environment).
 """
 import os
 import re
+import time
 
 from . import config, db
 
@@ -95,10 +98,32 @@ SPEC = {
 }
 
 
+CACHE_SECONDS = 10
+_cache: tuple[float, dict] | None = None
+
+
+def clear_cache() -> None:
+    global _cache
+    _cache = None
+
+
+db.on_reset(clear_cache)
+
+
+def _saved() -> dict:
+    """Every saved value, as stored text."""
+    global _cache
+    cache = _cache
+    if cache is None or time.monotonic() - cache[0] > CACHE_SECONDS:
+        cache = (time.monotonic(), {r["key"]: r["value"] for r in db.q("SELECT key, value FROM settings")})
+        _cache = cache
+    return cache[1]
+
+
 def get(name: str):
     default, _ = SPEC[name]  # KeyError for unknown names: a programming error
-    row = db.q1("SELECT value FROM settings WHERE key=?", (name,))
-    value = db.loads(row["value"], default()) if row else default()
+    raw = _saved().get(name)
+    value = db.loads(raw, default()) if raw is not None else default()
     if name == "registration_mode" and value == "domain" and not config.domain_registration_allowed():
         return "invite"  # a saved or default "domain" must not open registration by itself
     return value
@@ -123,6 +148,7 @@ def update(changes: dict, actor_id: str = "") -> dict:
             c.execute("""INSERT INTO settings (key,value,updated_at,updated_by) VALUES (?,?,?,?)
                          ON CONFLICT (key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at,
                          updated_by=excluded.updated_by""", (name, db.dumps(value), db.now(), actor_id))
+    clear_cache()
     return all()
 
 

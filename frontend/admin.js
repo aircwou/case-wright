@@ -222,6 +222,8 @@ async function viewOverview() {
 }
 
 const TASKS = { writing: "Content", screening: "News screening" };
+// Several entries can share a service name (one per model), so name the model too.
+const label = (p) => (p.model_writing ? `${p.name}: ${p.model_writing}` : p.name);
 const inOrder = (providers, task) => providers.filter((p) => p[task + "_priority"] !== null)
   .sort((a, b) => a[task + "_priority"] - b[task + "_priority"] || a.created_at - b.created_at);
 
@@ -237,11 +239,11 @@ function orderCard(providers, task) {
     list.length ? h("ol", { class: "order" }, list.map((p, i) => {
       const up = button("Up", move(i, -1));
       const down = button("Down", move(i, 1));
-      up.setAttribute("aria-label", `Move ${p.name} up`);
-      down.setAttribute("aria-label", `Move ${p.name} down`);
+      up.setAttribute("aria-label", `Move ${label(p)} up`);
+      down.setAttribute("aria-label", `Move ${label(p)} down`);
       up.hidden = i === 0;
       down.hidden = i === list.length - 1;
-      return h("li", null, h("span", null, `${i + 1}. ${p.name}`), !p.enabled ? pill("off") : null, !p.has_key ? pill("no key", "failed") : null, up, down);
+      return h("li", null, h("span", null, `${i + 1}. ${label(p)}`), !p.enabled ? pill("off") : null, !p.has_key ? pill("no key", "failed") : null, up, down);
     })) : h("p", { class: "muted" }, task === "writing" ? "No provider is chosen for content." : "No provider chosen: screening uses the content providers."),
     h("p", { class: "muted small" }, "The first one is tried first. The next is used when one is limited or unavailable."));
 }
@@ -257,7 +259,7 @@ function jobCard(providers, job, ids) {
   const current = () => list.map((p) => p.id);
   const others = providers.filter((p) => p.kind !== "groq" && !ids.includes(p.id));
   const add = h("select", { id: "job-" + job.id, "aria-label": "Add a provider for " + job.label },
-    h("option", { value: "" }, "Add a provider…"), others.map((p) => h("option", { value: p.id }, p.name)));
+    h("option", { value: "" }, "Add a provider…"), others.map((p) => h("option", { value: p.id }, label(p))));
   add.addEventListener("change", () => { if (add.value) run(add, () => save([...current(), add.value])); });
   return h("div", { class: "card" }, h("h3", null, job.label),
     list.length ? h("ol", { class: "order" }, list.map((p, i) => {
@@ -267,10 +269,10 @@ function jobCard(providers, job, ids) {
         return save(next);
       });
       const remove = button("Remove", () => save(current().filter((id) => id !== p.id)));
-      up.setAttribute("aria-label", `Move ${p.name} up`);
-      remove.setAttribute("aria-label", `Remove ${p.name} from ${job.label}`);
+      up.setAttribute("aria-label", `Move ${label(p)} up`);
+      remove.setAttribute("aria-label", `Remove ${label(p)} from ${job.label}`);
       up.hidden = i === 0;
-      return h("li", null, h("span", null, `${i + 1}. ${p.name}`), !p.enabled ? pill("off") : null, !p.has_key ? pill("no key", "failed") : null, up, remove);
+      return h("li", null, h("span", null, `${i + 1}. ${label(p)}`), !p.enabled ? pill("off") : null, !p.has_key ? pill("no key", "failed") : null, up, remove);
     })) : h("p", { class: "muted small" }, "Uses the content order."),
     others.length ? add : null);
 }
@@ -279,7 +281,7 @@ function providerCard(p, steps = []) {
   const test = p.last_test_at === null ? pill("not tested") : p.last_test_ok ? pill("test passed", "ready") : pill("test failed", "failed");
   const row = (label, value) => [h("dt", null, label), h("dd", null, value)];
   return h("div", { class: "card provider" },
-    h("h3", null, p.name), pill(p.enabled ? "on" : "off", p.enabled ? "ready" : ""), " ", test,
+    h("h3", null, label(p)), pill(p.enabled ? "on" : "off", p.enabled ? "ready" : ""), " ", test,
     h("dl", null,
       row("Service", p.kind), row("Address", p.base_url),
       row("API key", p.has_key ? (p.key_last4 ? "stored, ends in " + p.key_last4 : "stored") : "none"),
@@ -291,10 +293,10 @@ function providerCard(p, steps = []) {
       p.last_test_at ? row("Last test", when(p.last_test_at) + (p.last_test_error ? ": " + p.last_test_error : "")) : null),
     h("div", { class: "btns" },
       button("Test connection", async () => {
-        toast("Testing " + p.name + "…");
+        toast("Testing " + label(p) + "…");
         const r = await api(`/providers/${encodeURIComponent(p.id)}/test`, { method: "POST" });
         await render();
-        toast(r.ok ? `${p.name} answered in ${number(r.latency_ms)} ms.` : r.error || "The test failed.", !r.ok);
+        toast(r.ok ? `${label(p)} answered in ${number(r.latency_ms)} ms.` : r.error || "The test failed.", !r.ok);
       }),
       button("Edit", async () => providerForm(p)),
       button(p.enabled ? "Switch off" : "Switch on", async () => {
@@ -302,7 +304,7 @@ function providerCard(p, steps = []) {
         await render();
       }),
       button("Remove", async () => {
-        if (!confirm(`Remove ${p.name} and its stored key?`)) return;
+        if (!confirm(`Remove ${label(p)} and its stored key?`)) return;
         await api(`/providers/${encodeURIComponent(p.id)}`, { method: "DELETE" });
         await render();
       })));
@@ -329,8 +331,50 @@ function providerForm(p) {
   const [enabledRow, enabled] = checkbox("p-enabled", "Switched on", p ? p.enabled : false);
   const [removeRow, removeKey] = checkbox("p-remove-key", "Remove the stored key", false);
   const urlField = field("Address", url, p ? "changing it needs the API key again" : "public https address of an OpenAI-compatible API");
+  const keyField = field("API key", key, p && p.has_key ? "leave empty to keep the stored key" : "stored encrypted and never shown again");
+  const keyLabel = keyField.querySelector("label");
+
+  /* Adding a model for a service that already has a saved key: offer that key. One key serves many models, and the
+     key itself never reaches this page. Entries are grouped by the end of the key, so each key is listed once. */
+  const savedKeys = () => {
+    const found = new Map();
+    for (const x of providerCache) {
+      if (x.kind !== kind.value || !x.has_key || (kind.value === "custom" && x.base_url !== url.value.trim())) continue;
+      const id = x.key_last4 ? x.base_url + "|" + x.key_last4 : x.id;
+      if (!found.has(id)) found.set(id, { from: x, models: 0 });
+      found.get(id).models += 1;
+    }
+    return [...found.values()];
+  };
+  const savedSelect = h("select", { id: "p-saved", "aria-label": "Saved key" });
+  const radio = (value, label) => {
+    const r = h("input", { type: "radio", name: "p-keymode", id: "p-keymode-" + value, value });
+    return [h("label", { class: "inline", for: r.id }, r, label), r];
+  };
+  const [useSavedRow, useSaved] = radio("saved", "Use a key already saved");
+  const [useNewRow, useNew] = radio("new", "Use a different key (stored encrypted, never shown again)");
+  const savedBox = h("div", { class: "field" }, savedSelect);
+  const keyChoice = h("fieldset", { class: "choose" }, h("legend", null, "API key"), useSavedRow, savedBox, useNewRow);
+  const syncKey = () => {
+    const keys = p ? [] : savedKeys();
+    savedSelect.replaceChildren(...keys.map((k) => h("option", { value: k.from.id },
+      `${k.from.name}${k.from.key_last4 ? " key …" + k.from.key_last4 : ""} (${k.models} model${k.models === 1 ? "" : "s"})`)));
+    const choice = keys.length > 0;
+    keyChoice.hidden = !choice;
+    if (choice && !useSaved.checked && !useNew.checked) useSaved.checked = true;
+    const reuse = choice && useSaved.checked;
+    savedBox.hidden = !reuse;
+    keyField.hidden = reuse;
+    keyLabel.classList.toggle("sr-only", choice);  // the group above already says "API key"
+  };
+  for (const el of [useSaved, useNew]) el.addEventListener("change", syncKey);
+  url.addEventListener("input", syncKey);
+
+  const more = h("textarea", { id: "p-more", rows: 4, maxlength: 4000, spellcheck: "false", placeholder: "another-model:free\nand-another:free" });
+  const moreField = field("More models from this service", more, "optional: one model ID per line. Each becomes its own entry with the same key");
   const kindChanged = () => {
     urlField.hidden = kind.value !== "custom";
+    syncKey();
     if (!p) {
       forWriting.checked = kind.value !== "groq";  // Groq's free limits suit screening only
       name.placeholder = presets.find((x) => x.kind === kind.value).name;
@@ -347,6 +391,7 @@ function providerForm(p) {
   };
   const problem = h("p", { class: "error", role: "alert" });
   const submit = h("button", { type: "submit", class: "btn" }, p ? "Save changes" : "Add provider");
+  const cancel = h("button", { type: "button", class: "btn ghost", onclick: () => dialog.close() }, "Cancel");
   const form = h("form", {
     autocomplete: "off",
     onsubmit: async (e) => {
@@ -362,32 +407,51 @@ function providerForm(p) {
       if (hasLimits) body.daily_limit = dailyLimit.value ? Number(dailyLimit.value) : null;
       if (name.value.trim()) body.name = name.value.trim();
       if (kind.value === "custom") body.base_url = url.value.trim();
-      if (key.value.trim()) body.api_key = key.value.trim();
+      if (!p && !keyChoice.hidden && useSaved.checked) body.use_key_from = savedSelect.value;
+      else if (key.value.trim()) body.api_key = key.value.trim();
       else if (p && removeKey.checked) body.api_key = "";
       if (!p) body.kind = kind.value;
+      const extra = p ? [] : [...new Set(more.value.split("\n").map((m) => m.trim()).filter(Boolean))].filter((m) => m !== body.model_writing);
+      if (extra.length > 20) { problem.textContent = "Add at most 20 more models at a time."; submit.disabled = false; return; }
+      let created = 0;
       try {
-        await api(p ? `/providers/${encodeURIComponent(p.id)}` : "/providers", { method: p ? "PATCH" : "POST", body });
+        const first = await api(p ? `/providers/${encodeURIComponent(p.id)}` : "/providers", { method: p ? "PATCH" : "POST", body });
+        created = 1;
         key.value = "";
+        // The other models reuse the first entry's key. They are used for case writing, and the first entry keeps news screening.
+        for (const model of extra) {
+          const copy = { ...body, use_key_from: first.id, model_writing: model, model_screening: "", screening_priority: null,
+            writing_priority: body.writing_priority === null ? null : body.writing_priority + created };
+          delete copy.api_key;
+          await api("/providers", { method: "POST", body: copy });
+          created += 1;
+        }
         dialog.close();
-        toast(p ? "Saved. The change applies to the next AI call." : "Added. Test the connection, then switch it on.");
+        toast(p ? "Saved. The change applies to the next AI call."
+          : created > 1 ? `Added ${created} models with one key. Test each connection, then switch them on.` : "Added. Test the connection, then switch it on.");
         await render();
       } catch (err) {
         if (!err.silent) problem.textContent = err.message;
-        submit.disabled = false;
+        if (created > 0 && !p) {  // part of the list was added: do not add it twice
+          problem.textContent = `Added ${created} of ${1 + extra.length} models, then it stopped. ${problem.textContent}`.trim();
+          cancel.textContent = "Close";
+          await run(null, render);
+        } else submit.disabled = false;
       }
     },
   },
     field("Service", kind), field("Name", name, "shown to users as the service receiving their material"), urlField,
-    field("API key", key, p && p.has_key ? "leave empty to keep the stored key" : "stored encrypted and never shown again"),
+    keyChoice, keyField,
     p && p.has_key ? removeRow : null,
     field("Model", writing, "model ID exactly as the service writes it"),
+    p ? null : moreField,
     field("Screening model", screening, "optional"),
     forWritingRow, forScreeningRow, enabledRow,
     hasLimits ? field("Daily request limit", dailyLimit, "optional: the next provider is used once this many requests were sent in 24 hours") : null,
     h("details", null, h("summary", null, "Size limits (optional)"),
       field("Longest input, in characters", maxIn), field("Longest reply, in tokens", maxOut)),
     problem,
-    h("div", { class: "actions" }, submit, h("button", { type: "button", class: "btn ghost", onclick: () => dialog.close() }, "Cancel")));
+    h("div", { class: "actions" }, submit, cancel));
   openDialog(dialog, p ? "Edit " + p.name : "Add an AI provider", form);
 }
 
@@ -404,7 +468,7 @@ async function viewProviders() {
       orderCard(data.providers, "screening")),
     data.jobs && data.providers.length ? [
       h("h2", null, "Order for each step (optional)"),
-      h("p", { class: "muted small" }, "A step tries its own providers first, then the content order. For two models from one service, add one entry for each, with the same key. Entries that share a key share the daily count, and the smallest limit applies."),
+      h("p", { class: "muted small" }, "A step tries its own providers first, then the content order. Each model is its own entry. When you add a model for a service that already has a key, choose \"Use a key already saved\", or list several models at once. Entries that share a key share the daily count, and the smallest limit applies."),
       h("div", { class: "jobs" }, data.jobs.filter((job) => job.id !== "visual").map((job) => jobCard(data.providers, job, data.routes[job.id] || []))),
     ] : null,
     data.providers.length ? data.providers.map((p) => providerCard(p,

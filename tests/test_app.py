@@ -14,7 +14,7 @@ os.environ["CASEWRIGHT_DEMO_MODE"] = "1"
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from backend import llm, ai, app as appmod, config, monitor  # noqa: E402
+from backend import llm, ai, app as appmod, monitor  # noqa: E402
 
 appmod.app.state.no_scheduler = True
 

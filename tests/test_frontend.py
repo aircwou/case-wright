@@ -468,8 +468,9 @@ def test_container_and_hosting_files():
 def test_env_example_is_safe_to_copy_unchanged():
     values = dict(line.split("=", 1) for line in read(".env.example").splitlines()
                   if line and not line.startswith("#"))
-    assert values["CASEWRIGHT_DEMO_MODE"] == ""
-    assert "ANTHROPIC_API_KEY" not in values and values["SMTP_HOST"] == "" and values["RESEND_API_KEY"] == ""
+    # These may be commented out or empty, but must never carry a value.
+    assert not values.get("CASEWRIGHT_DEMO_MODE")
+    assert "ANTHROPIC_API_KEY" not in values and not values.get("SMTP_HOST") and not values.get("RESEND_API_KEY")
     # An empty value replaces the default for these, so they must stay commented out.
     for name in ("CASEWRIGHT_DB", "CASEWRIGHT_UPLOADS", "CASEWRIGHT_SCAN_HOURS", "CASEWRIGHT_MAX_UPLOAD_MB",
                  "SMTP_PORT", "SMTP_FROM", "CASEWRIGHT_MODEL"):

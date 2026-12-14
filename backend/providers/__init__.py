@@ -7,7 +7,7 @@ import logging
 
 from .. import usage
 from ..provider_store import ProviderConfig
-from .base import Adapter, ProviderError, Result
+from .base import Adapter, ProviderError  # ProviderError is used as providers.ProviderError
 
 
 def get_adapter(cfg: ProviderConfig) -> Adapter:

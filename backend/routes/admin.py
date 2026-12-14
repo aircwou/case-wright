@@ -156,6 +156,31 @@ def reauth(body: ReauthIn, request: Request, admin: dict = Admin):
     return {"ok": True, "valid_until": db.now() + security.REAUTH_SECONDS}
 
 
+class PasswordIn(_In):
+    current_password: str = Field(max_length=200)
+    new_password: str = Field(min_length=8, max_length=200)
+
+
+@router.post("/api/admin/password")
+def change_password(body: PasswordIn, request: Request, admin: dict = Admin):
+    """Change the signed-in administrator's own password. It asks for the current one, so it needs no
+    separate re-confirmation. Every other session of this account ends; this one stays."""
+    security.rate_limit(f"admin-password:ip:{security.ip_key(request)}", 20, 15 * 60)
+    security.rate_limit(f"admin-password:user:{admin['id']}", 8, 15 * 60)
+    if not auth.check_credentials(admin["email"], body.current_password):
+        _audit("admin.password_change_failed", request, admin)
+        raise HTTPException(400, "Your current password is not correct.")
+    if body.new_password == body.current_password:
+        raise HTTPException(400, "Choose a password that is different from your current one.")
+    try:
+        auth.validate_password(body.new_password, admin["email"])
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    auth.set_password(admin["id"], body.new_password, keep_token=admin["token"])
+    _audit("admin.password_changed", request, admin)
+    return {"ok": True}
+
+
 # ============================================================ overview
 
 @router.get("/api/admin/overview")

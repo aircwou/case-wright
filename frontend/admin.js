@@ -164,6 +164,40 @@ document.getElementById("logout").addEventListener("click", () => run(null, asyn
   showLogin("You are signed out.");
 }));
 
+/* Change the signed-in administrator's own password. The other sessions of this account end. */
+function showChangePassword() {
+  const current = input("pw-current", { type: "password", autocomplete: "current-password", required: true, maxlength: 200 });
+  const next = input("pw-new", { type: "password", autocomplete: "new-password", required: true, minlength: 8, maxlength: 200 });
+  const again = input("pw-again", { type: "password", autocomplete: "new-password", required: true, minlength: 8, maxlength: 200 });
+  const problem = h("p", { class: "error", role: "alert" });
+  const form = h("form", {
+    onsubmit: async (e) => {
+      e.preventDefault();
+      problem.textContent = "";
+      if (next.value !== again.value) { problem.textContent = "The two new passwords don't match."; return; }
+      try {
+        await api("/password", { method: "POST", body: { current_password: current.value, new_password: next.value } });
+        dialog.close();
+        toast("Password changed. Your other sessions were signed out.");
+      } catch (err) {
+        if (err.silent) return;
+        problem.textContent = err.message;
+        current.value = "";
+      }
+    },
+  },
+    h("p", { class: "muted" }, "Changing it signs you out on your other devices."),
+    field("Current password", current),
+    field("New password", next, "(at least 8 characters, not a common one)"),
+    field("New password again", again), problem,
+    h("div", { class: "actions" }, h("button", { type: "submit", class: "btn" }, "Change password"),
+      h("button", { type: "button", class: "btn ghost", onclick: () => dialog.close() }, "Cancel")));
+  openDialog(dialog, "Change your password", form);
+  current.focus();
+}
+
+document.getElementById("changePw").addEventListener("click", showChangePassword);
+
 /* ------------------------------------------------------------------ sections */
 const stat = (label, value) => h("div", { class: "stat" }, h("strong", null, String(value)), h("span", { class: "muted small" }, label));
 

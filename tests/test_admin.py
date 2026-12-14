@@ -148,6 +148,26 @@ def test_reauth_is_rate_limited(admin_client):
     assert db.q1("SELECT 1 AS x FROM audit_log WHERE action='admin.reauth_failed'")
 
 
+def test_admin_can_change_their_own_password(admin_client):
+    new = "Brand-new-passphrase-42"
+    url = "/api/admin/password"
+    email = db.q1("SELECT email FROM users WHERE id=?", (admin_client.user_id,))["email"]
+    other = auth.create_session(admin_client.user_id, kind="admin")
+    assert admin_client.post(url, json={"current_password": "wrong-password", "new_password": new}).status_code == 400
+    assert admin_client.post(url, json={"current_password": PASSWORD, "new_password": PASSWORD}).status_code == 400
+    assert admin_client.post(url, json={"current_password": PASSWORD, "new_password": "password1"}).status_code == 400
+    assert auth.check_credentials(email, PASSWORD)  # nothing changed yet
+
+    r = admin_client.post(url, json={"current_password": PASSWORD, "new_password": new})
+    assert r.status_code == 200
+    assert auth.check_credentials(email, new) and not auth.check_credentials(email, PASSWORD)
+    assert admin_client.get("/api/admin/me").status_code == 200          # this session stays
+    assert auth.session_for(other, kind="admin") is None                  # the others end
+    assert db.q1("SELECT 1 AS x FROM audit_log WHERE action='admin.password_changed'")
+    assert db.q1("SELECT 1 AS x FROM audit_log WHERE action='admin.password_change_failed'")
+    assert new not in json.dumps([dict(r) for r in db.q("SELECT * FROM audit_log")])
+
+
 # --------------------------------------------------------------------------- sign-in
 
 def test_login_needs_password_admin_role_and_a_fresh_code(client, make_user):

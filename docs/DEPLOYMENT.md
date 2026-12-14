@@ -133,6 +133,9 @@ Then open `/admin`, sign in with email, password and the six-digit code, and:
 2. **Invitations:** create invitation links for your users. Every invitation expires.
 3. **Settings:** registration mode and daily usage limits.
 
+To change your own password, use **Change password** in the panel's top bar. It asks for the current one and
+signs you out on your other devices. A forgotten administrator password is reset with `create-admin` (above).
+
 The panel asks for your password again before changing providers, settings or users and before creating an
 invitation. Set your own `CASEWRIGHT_SECRET` before saving a provider key: with the development value, keys are
 accepted only when you use the panel directly on the same machine (`localhost`, no proxy).

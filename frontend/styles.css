@@ -334,6 +334,12 @@ main:has(> .landing) { max-width: none; padding: 0; }
 .spinner { display: inline-block; flex: none; width: 18px; height: 18px; border: 3px solid rgba(255,255,255,.4); border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite; vertical-align: middle; }
 .spinner.dark, .btn.ghost .spinner { border-color: var(--border); border-top-color: var(--airc-indigo); }
 @keyframes spin { to { transform: rotate(360deg); } }
+/* Shown from the first byte, before the scripts have run; the app replaces it. */
+.boot { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 80px 16px; text-align: center; color: var(--muted-foreground); }
+.boot p { margin: 0; }
+.boot .spinner { width: 28px; height: 28px; }
+.boot .slow { max-width: 420px; font-size: 14px; opacity: 0; animation: boot-in .4s 4s forwards; }
+@keyframes boot-in { to { opacity: 1; } }
 
 /* ------------------------------------------------------------------ responsive */
 @media (min-width: 640px) { h1 { font-size: 28px; } }

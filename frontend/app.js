@@ -4,7 +4,7 @@
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const app = $("#app");
-const state = { me: null, status: null, wizard: null, poll: null, nav: 0, hash: "" };
+const state = { me: null, mePending: null, status: null, wizard: null, poll: null, nav: 0, hash: "" };
 
 // At most one refresh is ever waiting. state.nav changes on every navigation, so late replies are ignored.
 function stopPoll() { clearTimeout(state.poll); state.poll = null; }
@@ -146,12 +146,19 @@ async function router() {
   const h = location.hash || "#/";
   closeModal();
   document.title = "Casewright";
-  if (!state.status) await loadStatus();
+  if (!state.status) {
+    // First load: ask who is signed in while the status loads, rather than one after the other.
+    // Only for pages that need a sign-in: a failed answer sends the visitor to the sign-in page.
+    const first = routes.find(([re]) => re.test(h));
+    if (first && !first[2] && !state.me) { state.mePending = api("/api/me"); state.mePending.catch(() => {}); }
+    await loadStatus();
+  }
   for (const [re, fn, isPublic] of routes) {
     const m = h.match(re);
     if (!m) continue;
     if (!isPublic && !state.me) {
-      try { state.me = await api("/api/me"); }
+      const pending = state.mePending; state.mePending = null;
+      try { state.me = await (pending || api("/api/me")); }
       catch (e) { if (location.hash !== "#/login") app.innerHTML = `${hero("Sorry, that didn't work")}<div class="card"><p>${esc(e.message)}</p></div>`; return; }
     }
     if (nav !== state.nav) return;

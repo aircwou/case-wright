@@ -1,0 +1,16 @@
+name: casewright-scan
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+permissions: {}
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - run: >
+          curl --fail --max-time 180 --retry 3 --retry-delay 30 --retry-all-errors
+          -X POST -H "X-Cron-Token: $CRON_TOKEN" "$CASEWRIGHT_URL/api/cron/scan"
+        env:
+          CRON_TOKEN: ${{ secrets.CRON_TOKEN }}
+          CASEWRIGHT_URL: ${{ secrets.CASEWRIGHT_URL }}

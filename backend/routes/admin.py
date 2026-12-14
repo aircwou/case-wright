@@ -216,6 +216,7 @@ class ProviderChanges(_In):
 
 class ProviderNew(ProviderChanges):
     kind: str
+    use_key_from: str | None = Field(default=None, max_length=64)  # reuse that provider's saved key
 
 
 class OrderIn(_In):
@@ -250,8 +251,8 @@ def _check_secret_for_key(data: dict, request: Request) -> None:
 def _provider_detail(provider: dict, data: dict) -> dict:
     """What the audit log records about a change: field names, never the key."""
     return {"name": provider["name"], "kind": provider["kind"], "enabled": provider["enabled"],
-            "fields": sorted(k for k in data if k != "api_key"),
-            "key_changed": data.get("api_key") is not None}
+            "fields": sorted(k for k in data if k not in ("api_key", "use_key_from")),
+            "key_changed": data.get("api_key") is not None, "key_reused": bool(data.get("use_key_from"))}
 
 
 def _provider_list() -> dict:

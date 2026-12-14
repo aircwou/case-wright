@@ -5,6 +5,9 @@ services:
     name: casewright
     runtime: docker
     plan: free
+    # Keep this in the same region as the database (docs/DEPLOYMENT.md): every query crosses the
+    # distance between them. Neon's "ap-southeast-1" is Singapore.
+    region: singapore
     healthCheckPath: /health
     envVars:
       # Entered by you when the Blueprint is first created.

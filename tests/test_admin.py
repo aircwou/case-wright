@@ -312,6 +312,40 @@ def test_manage_providers_while_running_and_keys_are_never_returned(admin_client
     assert KEY not in caplog.text and KEY2 not in caplog.text
 
 
+def test_a_new_model_can_reuse_a_saved_key_without_the_key_leaving_the_server(admin_client):
+    reauthed(admin_client)
+    post = lambda body: admin_client.post("/api/admin/providers", json=body)
+    first = post({"kind": "openrouter", "api_key": KEY, "model_writing": "free/model-a:free", "writing_priority": 0}).json()
+
+    # One key, many models: the copy works, is shown only by its last four characters, and is counted as one account.
+    second = post({"kind": "openrouter", "use_key_from": first["id"], "model_writing": "free/model-b:free", "writing_priority": 1})
+    assert second.status_code == 200, second.text
+    second = second.json()
+    assert second["has_key"] and second["key_last4"] == "WXYZ" and KEY not in second.values()
+    assert [c.api_key for c in provider_store.chain("writing")] == [KEY, KEY]
+    assert sorted(provider_store.sharing_account(second["id"])) == sorted([first["id"], second["id"]])
+    assert_no_secrets(json.dumps(admin_client.get("/api/admin/providers").json()))
+
+    # Later changes to one entry's key do not touch the other.
+    admin_client.patch(f"/api/admin/providers/{first['id']}", json={"api_key": KEY2})
+    assert provider_store.config_for(second["id"]).api_key == KEY
+
+    # Refused: another kind of service, both a key and a source, an unknown or keyless source, and the update route.
+    other = post({"kind": "gemini", "use_key_from": second["id"], "model_writing": "m"})
+    assert other.status_code == 400 and "can't be used" in other.json()["detail"]
+    assert post({"kind": "openrouter", "use_key_from": second["id"], "api_key": KEY2}).status_code == 400
+    assert post({"kind": "openrouter", "use_key_from": "nope", "model_writing": "m"}).status_code == 400
+    keyless = post({"kind": "openrouter", "model_writing": "m"}).json()
+    assert post({"kind": "openrouter", "use_key_from": keyless["id"], "model_writing": "m"}).status_code == 400
+    assert admin_client.patch(f"/api/admin/providers/{second['id']}", json={"use_key_from": first["id"]}).status_code == 400
+    assert len(provider_store.list_providers()) == 3
+
+    audit = [json.loads(r["detail"]) if isinstance(r["detail"], str) else r["detail"]
+             for r in db.q("SELECT detail FROM audit_log WHERE action='provider.create'")]
+    assert any(d.get("key_reused") for d in audit)
+    assert_no_secrets(json.dumps(db.q("SELECT * FROM audit_log")))
+
+
 def test_custom_address_must_be_public_and_needs_the_key_to_change(admin_client, monkeypatch):
     reauthed(admin_client)
     checked = []

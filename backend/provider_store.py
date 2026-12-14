@@ -141,13 +141,30 @@ def _save_limit(pid: str, limit: int | None) -> None:
     settings.update({"provider_budgets": budgets})
 
 
+def _copied_key(source_id: str, kind: str, base_url: str) -> str:
+    """The key of another provider, for a new entry of the same service (one entry per model, one key).
+    It stays on the server. It is only handed to the same service at the same address, so reusing it
+    cannot send it anywhere new."""
+    r = db.q1("SELECT * FROM ai_providers WHERE id=?", (source_id,))
+    if not r or not r["api_key_enc"] or r["kind"] != kind or r["base_url"] != base_url:
+        raise ValueError("That saved key can't be used for this service. Enter a key instead.")
+    try:
+        return crypto.decrypt(r["api_key_enc"], _context(r["id"], r["base_url"]))
+    except crypto.SecretError:
+        raise ValueError("That saved key can't be read. Enter the key again.")
+
+
 def create_provider(data: dict) -> dict:
+    """use_key_from: the id of a provider whose key the new one should use (instead of api_key)."""
     data = dict(data)
     limit = _opt_int(data, "daily_limit", None, 1, 1_000_000)
     data.pop("daily_limit", None)
+    source = data.pop("use_key_from", None)
+    if source and data.get("api_key"):
+        raise ValueError("Use either a saved key or a new key, not both.")
     row = _validated(data, {})
     pid, t = db.new_id(), db.now()
-    key = _key_value(data.get("api_key") or "")
+    key = _copied_key(str(source), row["kind"], row["base_url"]) if source else _key_value(data.get("api_key") or "")
     row.update(id=pid, api_key_enc=crypto.encrypt(key, _context(pid, row["base_url"])) if key else None,
                key_last4=_last4(key), created_at=t, updated_at=t)
     db.ex(f"INSERT INTO ai_providers ({','.join(row)}) VALUES ({','.join('?' * len(row))})", tuple(row.values()))

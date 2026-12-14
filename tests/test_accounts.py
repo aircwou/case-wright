@@ -20,6 +20,7 @@ def clean(monkeypatch):
     for table in ("usage", "settings", "cases"):
         db.ex(f"DELETE FROM {table} WHERE {'key NOT LIKE ?' if table == 'settings' else '1=1'}",
               ("^_%",) if table == "settings" else ())
+    settings.clear_cache()
 
 
 def reg(client, email, password=GOOD, **extra):

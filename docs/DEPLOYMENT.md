@@ -130,6 +130,11 @@ Then open `/admin`, sign in with email, password and the six-digit code, and:
    * **Order for each step** (optional): reading the source, planning, case text and teaching note,
      stakeholders and exhibits, and quality check can each try their own providers first. The case writing order
      remains the backup. One entry holds one model, so add an entry for each model you want to use.
+   * **Many models, one key:** when you add a provider for a service that already has a saved key (for example
+     several free OpenRouter models), choose **Use a key already saved** instead of pasting the key again. The key
+     is copied on the server and never shown. Under **More models from this service** you can list several model
+     IDs, one per line, to add them all at once. The copies are independent: changing one entry's key later does not
+     change the others. A saved key is only offered for the same service at the same address.
 2. **Invitations:** create invitation links for your users. Every invitation expires.
 3. **Settings:** registration mode and daily usage limits.
 
@@ -172,8 +177,10 @@ trial. Running out of compute or transfer pauses the database until the next mon
 
 ### Steps
 
-1. **Neon:** create a project in a region close to your Render region. Copy the connection string; it should
-   end with `sslmode=require`.
+1. **Neon:** create a project in the same region as the Render service. `render.yaml` uses Singapore
+   (`region: singapore`), which is Neon's `ap-southeast-1`; if you pick another Neon region, change the
+   Render region to match. A distant database makes every page several seconds slower, because each
+   request makes a number of queries. Copy the connection string; it should end with `sslmode=require`.
 2. **Secret:** generate one and store it somewhere safe, outside Render:
    `python -c "import secrets; print(secrets.token_urlsafe(48))"`
 3. **Render:** push the repository to your Git host, then *New → Blueprint* and select it. `render.yaml`

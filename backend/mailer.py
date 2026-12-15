@@ -14,7 +14,7 @@ from email.message import EmailMessage
 
 import httpx
 
-from . import config, db
+from . import config, db, settings
 
 log = logging.getLogger("casewright.mail")
 
@@ -39,6 +39,11 @@ def email_configured() -> bool:
     return bool(_api_key() or config.SMTP["host"])
 
 
+def email_enabled() -> bool:
+    """Configured on the server and not switched off by an administrator in Settings."""
+    return email_configured() and settings.get("email_enabled")
+
+
 def _send_api(to: str, subject: str, text: str, html: str | None) -> None:
     body = {"from": _sender(), "to": [to], "subject": subject, "text": text}
     if html:
@@ -47,7 +52,14 @@ def _send_api(to: str, subject: str, text: str, html: str | None) -> None:
                    timeout=30, follow_redirects=False)
     if not 200 <= r.status_code < 300:
         # The status only: response bodies and request headers stay out of the log.
-        raise RuntimeError(f"email service returned HTTP {r.status_code}")
+        reason = ""
+        try:  # Resend explains the refusal in a short "message" (for example an unverified sender)
+            reason = _one_line(r.json().get("message", ""))[:200]
+        except Exception:
+            pass
+        err = RuntimeError(f"email service returned HTTP {r.status_code}")
+        err.reason = reason  # for the administrator's screen only: response bodies stay out of the log
+        raise err
 
 
 def _send_smtp(to: str, subject: str, text: str, html: str | None) -> None:
@@ -71,15 +83,25 @@ def _send_smtp(to: str, subject: str, text: str, html: str | None) -> None:
         s.send_message(msg)
 
 
+last_error = ""  # why the latest send failed, for the administrator's screen
+
+
 def send_email(to: str, subject: str, text: str, html: str | None = None) -> bool:
     """Send one message. Returns False (and logs) instead of raising."""
+    global last_error
+    last_error = ""
     if not email_configured():
+        last_error = "Email is not set up on this server."
+        return False
+    if not settings.get("email_enabled"):
+        last_error = "Email is switched off in Settings."
         return False
     try:
         send = _send_api if _api_key() else _send_smtp
         send(_one_line(to), _one_line(subject), text, html)
         return True
     except Exception as e:  # never let email break a scan or a finished case
+        last_error = _one_line(f"{e}: {e.reason}" if getattr(e, "reason", "") else e)[:300]
         log.warning("Email to %s failed: %s", _one_line(to), _one_line(e)[:300])
         return False
 

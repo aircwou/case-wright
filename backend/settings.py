@@ -32,6 +32,12 @@ def _choice(options):
     return check
 
 
+def _flag(v):
+    if not isinstance(v, bool):
+        raise ValueError("must be true or false")
+    return v
+
+
 def _count(v):
     if not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= 1_000_000:
         raise ValueError("must be a whole number between 0 and 1000000")
@@ -78,6 +84,8 @@ SPEC = {
     "registration_mode": (_registration_default, _choice(REGISTRATION_MODES)),
     "allowed_email_domains": (lambda: [], _domains),
     "demo_mode": (lambda: "auto", _choice(DEMO_MODES)),
+    # Off: no email is sent (invitations, temporary passwords, alerts). The in-app inbox still works.
+    "email_enabled": (lambda: True, _flag),
     # Which providers each job tries first (by id); the case writing order is the backup.
     "job_routes": (lambda: {}, _job_routes),
     # Requests a provider may be sent in a rolling 24 hours (by id). No entry: no limit.

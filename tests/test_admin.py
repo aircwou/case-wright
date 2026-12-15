@@ -672,3 +672,16 @@ def test_invitation_and_reset_emails(admin_client, make_user, monkeypatch):
     assert r["emailed"] and sent[1][0] == "reset-mail@uni.edu" and r["temporary_password"] in sent[1][2]
     monkeypatch.setattr("backend.mailer.send_email", lambda *a, **k: False)
     assert admin_client.post(f"/api/admin/users/{uid}/reset-password").json()["emailed"] is False
+
+
+def test_email_can_be_switched_off(admin_client, make_user, monkeypatch):
+    calls = []
+    monkeypatch.setenv("RESEND_API_KEY", "re_test")
+    monkeypatch.setattr("backend.mailer.httpx.post", lambda *a, **k: calls.append(1) or __import__("httpx").Response(200, json={}))
+    reauthed(admin_client)
+    assert admin_client.patch("/api/admin/settings", json={"email_enabled": False}).status_code == 200
+    inv = admin_client.post("/api/admin/invitations", json={"email": "guest@uni.edu"}).json()
+    assert not inv["emailed"] and "switched off" in inv["email_error"] and not calls
+    assert admin_client.patch("/api/admin/settings", json={"email_enabled": "no"}).status_code == 400
+    assert admin_client.patch("/api/admin/settings", json={"email_enabled": True}).status_code == 200
+    assert admin_client.post("/api/admin/invitations", json={"email": "guest@uni.edu"}).json()["emailed"] and calls

@@ -498,7 +498,7 @@ async function viewUsers() {
           if (!confirm(`Replace the password of ${u.email} with a temporary one?`)) return;
           const r = await api(`/users/${encodeURIComponent(u.id)}/reset-password`, { method: "POST" });
           await render();
-          showOnce("Temporary password", r.emailed ? `Emailed to ${u.email}. It is also shown here, only now, and they must change it when they sign in.` : `Email is not set up or did not send. Give this to ${u.email} privately. It is shown only now, and they must change it when they sign in.`, [["Temporary password", r.temporary_password]]);
+          showOnce("Temporary password", r.emailed ? `Emailed to ${u.email}. It is also shown here, only now, and they must change it when they sign in.` : `Email did not send${r.email_error ? " (" + r.email_error + ")" : ""}. Give this to ${u.email} privately. It is shown only now, and they must change it when they sign in.`, [["Temporary password", r.temporary_password]]);
         }),
         button(self ? "End my other sessions" : "End sessions", act(u, "/end-sessions", "Sessions ended."))),
     ];
@@ -525,7 +525,7 @@ async function viewInvitations() {
         if (email.value.trim()) body.email = email.value.trim();
         const r = await api("/invitations", { method: "POST", body });
         await render();
-        showOnce("Invitation created", r.emailed ? `Emailed to ${r.email}. The link and code are also shown here, only now.` : "Send one of these to the person. They are shown only now.", [["Link", r.link], ["Code", r.code]]);
+        showOnce("Invitation created", r.emailed ? `Emailed to ${r.email}. The link and code are also shown here, only now.` : r.email_error ? `Email did not send (${r.email_error}). Send one of these to the person yourself. They are shown only now.` : "Send one of these to the person. They are shown only now.", [["Link", r.link], ["Code", r.code]]);
       });
     },
   },
@@ -572,6 +572,7 @@ async function viewSettings() {
   const domains = h("textarea", { id: "s-domains", placeholder: "university.edu" });
   domains.value = settings.allowed_email_domains.join("\n");
   const demo = select("s-demo", [["auto", "Automatic (demo only while no AI is set up)"], ["on", "On: sample content, no AI calls"], ["off", "Off"]], settings.demo_mode);
+  const [emailRow, emailOn] = checkbox("s-email", "Send emails (invitations, temporary passwords, alerts)", settings.email_enabled);
   const limits = Object.entries(LIMITS).map(([key, label]) => [key, label, input("s-" + key, { type: "number", min: 0, max: 1000000, required: true, value: settings[key] })]);
   const form = h("form", {
     onsubmit: (e) => {
@@ -581,6 +582,7 @@ async function viewSettings() {
           registration_mode: registration.value,
           allowed_email_domains: domains.value.split(/[\s,;]+/).filter(Boolean),
           demo_mode: demo.value,
+          email_enabled: emailOn.checked,
         };
         for (const [key, , el] of limits) body[key] = Number(el.value);
         await api("/settings", { method: "PATCH", body });
@@ -592,6 +594,8 @@ async function viewSettings() {
     h("div", { class: "card" }, h("h2", null, "Registration"), field("Who can create an account", registration),
       field("Allowed email domains", domains, "one per line")),
     h("div", { class: "card" }, h("h2", null, "Demo mode"), field("Demo mode", demo)),
+    h("div", { class: "card" }, h("h2", null, "Email"), emailRow,
+      h("p", { class: "muted small" }, "Switch this off while email is not working. Nothing is sent, the admin screen shows invitation links and temporary passwords to pass on by hand, and in-app alerts still work.")),
     h("div", { class: "card" }, h("h2", null, "Limits"), h("p", { class: "muted small" }, "Counted over the last 24 hours. 0 blocks the action."),
       h("div", { class: "row" }, limits.map(([, label, el]) => field(label, el)))),
     h("button", { type: "submit", class: "btn" }, "Save settings"));

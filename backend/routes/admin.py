@@ -407,7 +407,7 @@ def reset_password(user_id: str, request: Request, admin: dict = Recent):
     auth.set_password(user_id, temporary, must_change=True)
     _audit("user.reset_password", request, admin, user_id, {"email": user["email"]})
     emailed = mailer.send_temporary_password(user["email"], temporary, config.BASE_URL)
-    return {"temporary_password": temporary, "emailed": emailed}
+    return {"temporary_password": temporary, "emailed": emailed, "email_error": "" if emailed else mailer.last_error}
 
 
 @router.post("/api/admin/users/{user_id}/end-sessions")
@@ -447,7 +447,8 @@ def create_invitation(body: InviteIn, request: Request, admin: dict = Recent):
            {"email": invitation["email"], "max_uses": invitation["max_uses"]})
     link = f"{config.BASE_URL}/#/register/{invitation['code']}"
     emailed = bool(invitation["email"]) and mailer.send_invitation(invitation["email"], link, invitation.get("note", ""))
-    return {**invitation, "link": link, "emailed": emailed}
+    return {**invitation, "link": link, "emailed": emailed,
+            "email_error": "" if emailed or not invitation["email"] else mailer.last_error}
 
 
 @router.delete("/api/admin/invitations/{invitation_id}")

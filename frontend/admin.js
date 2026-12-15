@@ -498,7 +498,7 @@ async function viewUsers() {
           if (!confirm(`Replace the password of ${u.email} with a temporary one?`)) return;
           const r = await api(`/users/${encodeURIComponent(u.id)}/reset-password`, { method: "POST" });
           await render();
-          showOnce("Temporary password", `Give this to ${u.email} privately. It is shown only now, and they must change it when they sign in.`, [["Temporary password", r.temporary_password]]);
+          showOnce("Temporary password", r.emailed ? `Emailed to ${u.email}. It is also shown here, only now, and they must change it when they sign in.` : `Email is not set up or did not send. Give this to ${u.email} privately. It is shown only now, and they must change it when they sign in.`, [["Temporary password", r.temporary_password]]);
         }),
         button(self ? "End my other sessions" : "End sessions", act(u, "/end-sessions", "Sessions ended."))),
     ];
@@ -525,7 +525,7 @@ async function viewInvitations() {
         if (email.value.trim()) body.email = email.value.trim();
         const r = await api("/invitations", { method: "POST", body });
         await render();
-        showOnce("Invitation created", "Send one of these to the person. They are shown only now.", [["Link", r.link], ["Code", r.code]]);
+        showOnce("Invitation created", r.emailed ? `Emailed to ${r.email}. The link and code are also shown here, only now.` : "Send one of these to the person. They are shown only now.", [["Link", r.link], ["Code", r.code]]);
       });
     },
   },

@@ -658,3 +658,17 @@ def test_page_is_served_and_fits_the_content_security_policy(client):
         assert not re.search(r"""(src|href)=["']https?:|@import|url\(\s*["']?https?:""", text)
     assert "innerHTML" not in script and "eval(" not in script
     assert "localStorage" not in script and "sessionStorage" not in script
+
+
+def test_invitation_and_reset_emails(admin_client, make_user, monkeypatch):
+    sent = []
+    monkeypatch.setattr("backend.mailer.send_email", lambda to, subject, text, html=None: sent.append((to, subject, text)) or True)
+    reauthed(admin_client)
+    inv = admin_client.post("/api/admin/invitations", json={"email": "guest@uni.edu"}).json()
+    assert inv["emailed"] and sent[0][0] == "guest@uni.edu" and inv["link"] in sent[0][2]
+    assert not admin_client.post("/api/admin/invitations", json={}).json()["emailed"] and len(sent) == 1
+    uid = make_user("reset-mail@uni.edu")
+    r = admin_client.post(f"/api/admin/users/{uid}/reset-password").json()
+    assert r["emailed"] and sent[1][0] == "reset-mail@uni.edu" and r["temporary_password"] in sent[1][2]
+    monkeypatch.setattr("backend.mailer.send_email", lambda *a, **k: False)
+    assert admin_client.post(f"/api/admin/users/{uid}/reset-password").json()["emailed"] is False

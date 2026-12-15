@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
-from .. import (auth, budgets, config, crypto, db, fetch, invites, provider_store, providers, security, settings,
+from .. import (auth, budgets, mailer, config, crypto, db, fetch, invites, provider_store, providers, security, settings,
                 totp)
 
 log = logging.getLogger("casewright.admin")
@@ -406,7 +406,8 @@ def reset_password(user_id: str, request: Request, admin: dict = Recent):
     temporary = secrets.token_urlsafe(12)
     auth.set_password(user_id, temporary, must_change=True)
     _audit("user.reset_password", request, admin, user_id, {"email": user["email"]})
-    return {"temporary_password": temporary}
+    emailed = mailer.send_temporary_password(user["email"], temporary, config.BASE_URL)
+    return {"temporary_password": temporary, "emailed": emailed}
 
 
 @router.post("/api/admin/users/{user_id}/end-sessions")
@@ -444,7 +445,9 @@ def create_invitation(body: InviteIn, request: Request, admin: dict = Recent):
         raise HTTPException(400, str(e))
     _audit("invitation.create", request, admin, invitation["id"],
            {"email": invitation["email"], "max_uses": invitation["max_uses"]})
-    return {**invitation, "link": f"{config.BASE_URL}/#/register/{invitation['code']}"}
+    link = f"{config.BASE_URL}/#/register/{invitation['code']}"
+    emailed = bool(invitation["email"]) and mailer.send_invitation(invitation["email"], link, invitation.get("note", ""))
+    return {**invitation, "link": link, "emailed": emailed}
 
 
 @router.delete("/api/admin/invitations/{invitation_id}")

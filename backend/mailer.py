@@ -95,3 +95,21 @@ def notify(user: dict, subject: str, text: str, html: str | None = None, link: s
               (db.new_id(), user["id"], subject, text.replace("\x00", ""), link, int(emailed), db.now()))
     except Exception:
         log.exception("Could not record a notification")
+
+
+# ---- account emails (sent straight to one person, not stored in the inbox)
+
+def send_invitation(to: str, link: str, note: str = "") -> bool:
+    text = ("You have been invited to Casewright, a tool for writing teaching cases.\n\n"
+            f"Create your account here:\n{link}\n\n"
+            + (f"Note from the administrator: {_one_line(note)}\n\n" if note else "")
+            + "The link expires, so please use it soon. If you did not expect this, ignore this email.")
+    return send_email(to, "You are invited to Casewright", text)
+
+
+def send_temporary_password(to: str, password: str, sign_in_url: str) -> bool:
+    text = ("An administrator reset your Casewright password.\n\n"
+            f"Temporary password: {password}\n\n"
+            f"Sign in at {sign_in_url} with this password. You will be asked to choose a new one straight away.\n\n"
+            "If you did not expect this, tell your administrator.")
+    return send_email(to, "Your temporary Casewright password", text)

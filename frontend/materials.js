@@ -24,36 +24,49 @@ const cardFace = (c, answer) => `<div class="small muted">${esc(words(c.type))}$
   <p class="front">${esc(c.front)}</p>${answer ? `<div class="back">${para(c.back)}</div>` : ""}`;
 
 // One card at a time on screen; every card with its answer on paper.
+// Keyboard: Space (or Enter) on the card shows or hides the answer, the left and right arrows change card.
 // `mine` (student pages only) keeps which cards the reader has marked as known.
 function cardViewer(box, cards, mine) {
   const types = [...new Set(cards.map((c) => c.type))];
-  box.innerHTML = `<div class="no-print">
-      <div class="field"><select class="f-type" aria-label="Type of card"><option value="">All cards</option>${types.map((t) => `<option value="${esc(t)}">${esc(words(t))}</option>`).join("")}</select></div>
-      <div class="flash" aria-live="polite"></div>
-      <div class="actions"><button class="btn ghost small f-prev">← Previous</button><button class="btn small f-flip">Show answer</button><button class="btn ghost small f-next">Next →</button>${mine ? `<button class="btn ghost small f-know"></button>` : ""}<span class="muted small f-count"></span></div>
+  box.innerHTML = `<div class="fc no-print">
+      <div class="fc-top"><select class="f-type" aria-label="Type of card"><option value="">All cards</option>${types.map((t) => `<option value="${esc(t)}">${esc(words(t))}</option>`).join("")}</select>
+        <span class="small muted f-count" aria-live="polite"></span></div>
+      <div class="progress fc-prog" role="progressbar" aria-label="Position in the deck" aria-valuemin="0" aria-valuemax="100"><div class="f-bar"></div></div>
+      <div class="flash" tabindex="0" role="group" aria-roledescription="flashcard" aria-label="Flashcard" aria-live="polite"></div>
+      <p class="small muted fc-keys">Keyboard: <kbd>Space</kbd> shows the answer, <kbd>\u2190</kbd> <kbd>\u2192</kbd> change card.</p>
+      <div class="actions fc-actions"><button class="btn ghost small f-prev" type="button">${icon("arrow-left")} Previous</button><button class="btn small f-flip" type="button"></button><button class="btn ghost small f-next" type="button">Next ${icon("arrow-right")}</button>${mine ? `<button class="btn ghost small f-know" type="button"></button>` : ""}</div>
     </div>
     <div class="print-only">${cards.map((c) => `<div class="stake">${cardFace(c, true)}</div>`).join("")}</div>`;
   let shown = cards, i = 0, open = false;
   const draw = () => {
     $(".flash", box).innerHTML = cardFace(shown[i], open);
-    $(".f-flip", box).textContent = open ? "Hide answer" : "Show answer";
+    $(".f-flip", box).innerHTML = `${icon("refresh")} ${open ? "Hide answer" : "Show answer"}`;
+    const pct = Math.round(((i + 1) / shown.length) * 100);
+    $(".f-bar", box).style.width = pct + "%";
+    $(".fc-prog", box).setAttribute?.("aria-valuenow", String(pct));
     $(".f-count", box).textContent = `Card ${i + 1} of ${shown.length}`;
     if (!mine) return;
     const known = mine.known.includes(shown[i].front);
-    $(".f-know", box).textContent = known ? "✓ Known" : "I know this";
+    $(".f-know", box).innerHTML = known ? `${icon("check-circle")} Known` : `${icon("circle")} I know this`;
     $(".f-know", box).setAttribute("aria-pressed", String(known));
-    $(".f-count", box).textContent += ` · ${cards.filter((c) => mine.known.includes(c.front)).length} of ${cards.length} known`;
+    $(".f-count", box).textContent += ` \u00b7 ${cards.filter((c) => mine.known.includes(c.front)).length} of ${cards.length} known`;
   };
   const move = (by) => { i = (i + by + shown.length) % shown.length; open = false; draw(); };
+  const flip = () => { open = !open; draw(); };
   $(".f-prev", box).onclick = () => move(-1);
   $(".f-next", box).onclick = () => move(1);
-  $(".f-flip", box).onclick = () => { open = !open; draw(); };
+  $(".f-flip", box).onclick = flip;
   if (mine) $(".f-know", box).onclick = () => {
     const at = mine.known.indexOf(shown[i].front);
     if (at < 0) mine.known.push(shown[i].front); else mine.known.splice(at, 1);
     mine.save(); draw();
   };
-  box.onkeydown = (e) => { if (e.target.tagName !== "SELECT" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) move(e.key === "ArrowLeft" ? -1 : 1); };
+  box.onkeydown = (e) => {
+    const t = e.target;
+    if (/^(SELECT|INPUT|TEXTAREA)$/.test(t.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); move(e.key === "ArrowLeft" ? -1 : 1); }
+    else if ((e.key === " " || e.key === "Enter") && t.classList?.contains("flash")) { e.preventDefault(); flip(); } // on a button, Space already presses it
+  };
   $(".f-type", box).onchange = (e) => { shown = cards.filter((c) => !e.target.value || c.type === e.target.value); i = 0; open = false; draw(); };
   draw();
 }
@@ -67,7 +80,7 @@ function rolePlay(m) {
     <div class="tn-banner">For the instructor</div>${para(m.instructor_guidance)}
     <h3>Suggested flow</h3><ol>${(m.flow || []).map((f) => `<li><b>${esc(f.phase)}</b> (${esc(f.minutes)} min): ${esc(f.activity)}</li>`).join("")}</ol>
     ${bullets("Decision points", m.decision_points)}${bullets("Conflicting interests", m.tensions)}${bullets("Discussion prompts", m.discussion_prompts)}${bullets("Debrief questions", m.debrief_questions)}
-    <h3>Evaluation criteria</h3><div class="table-wrap"><table class="ex"><thead><tr><th>Criterion</th><th>Excellent</th><th>Adequate</th><th>Weak</th></tr></thead><tbody>
+    <h3>Evaluation criteria</h3><div class="table-wrap" tabindex="0" role="region" aria-label="Evaluation criteria, scrolls sideways if it is wide"><table class="ex"><thead><tr><th>Criterion</th><th>Excellent</th><th>Adequate</th><th>Weak</th></tr></thead><tbody>
     ${(m.evaluation || []).map((r) => `<tr>${["criterion", "excellent", "adequate", "weak"].map((k) => `<td>${esc(r[k])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
 }
 
@@ -117,45 +130,59 @@ const igOptions = (items) => `<ul class="ig-options">${items.map((x, i) => `<li 
 
 const IG_BODY = { figures: igFigures, chart: igChart, timeline: igTimeline, stakeholders: igPeople, options: igOptions };
 
+// The same content as plain text, for anyone who cannot or would rather not read the drawing.
+const igText = (m) => `<details class="ig-text no-print"><summary>Read this infographic as text</summary><h3>${esc(m.title)}</h3>${m.panels.map((p, i) => `<h4>${i + 1}. ${esc(p.title)}</h4><ul>${p.items.map((x) => `<li><b>${esc(x.label)}</b>${x.value ? ": " + esc(x.value) : ""}${x.detail ? " (" + esc(x.detail) + ")" : ""}</li>`).join("")}</ul>`).join("")}<p><b>The decision:</b> ${esc(m.takeaway)}</p></details>`;
+
 async function infographic(box, m) {
-  box.innerHTML = `<article class="ig">
+  box.innerHTML = `<article class="ig" aria-label="Infographic: ${esc(m.title)}">
     <header class="ig-head"><span class="ig-kicker">Case at a glance</span><h2 class="ig-title">${esc(m.title)}</h2></header>
     <div class="ig-grid">${m.panels.map((p, i) => `<section class="ig-panel ig-p-${esc(p.type)} ig-c${i % 5}">
       <h3><span class="ig-no" aria-hidden="true">${i + 1}</span>${igIcon(p.type)}<span>${esc(p.title)}</span></h3>
       ${(IG_BODY[p.type] || igFigures)(p.items)}</section>`).join("")}</div>
     <footer class="ig-foot"><span class="ig-kicker">The decision</span><p>${esc(m.takeaway)}</p></footer>
-    <p class="ig-actions no-print"><button class="btn ghost small" type="button">Print or save as PDF</button></p></article>`;
+    <p class="ig-actions no-print"><button class="btn ghost small" type="button">${icon("printer")} Print or save as PDF</button></p></article>${igText(m)}`;
   $(".ig-actions button", box).onclick = () => window.print();
 }
 
 /* ------------------------------------------------------------------ the Study materials page */
 // #/materials lists the finished cases; #/materials/<id> shows one case's materials.
+const MAT_ICON = { cards: "book-open", roleplay: "users", classroom: "layers", infographic: "bar-chart" };
+const matStatus = (kind, text, ic) => `<span class="status" data-status="${kind}">${icon(ic, "sm")}<span>${text}</span></span>`;
+
 async function viewMaterials(cid) {
   const nav = state.nav;
   if (cid) {
     const c = await api(`/api/cases/${cid}`);
     if (nav !== state.nav) return;
     if (c.status !== "ready") { location.hash = "#/case/" + c.id; return; }
-    app.innerHTML = `<header class="page-hero no-print"><a href="#/materials" class="crumb">← Study materials</a><h1>${esc(c.title)}</h1>
-      <div class="toolbar"><a class="btn ghost small" href="#/case/${c.id}">Open the case</a></div></header><div id="pane"></div>`;
+    app.innerHTML = `${hero(esc(c.title), { crumbs: [["Study materials", "#/materials"], [c.title]], after: `<div class="toolbar"><a class="btn ghost small" href="#/case/${c.id}">${icon("file-text")} Open the case</a></div>` })}<div id="pane"></div>`;
     return drawMaterials(c, $("#pane"));
   }
   const cases = (await api("/api/cases")).filter((c) => c.status === "ready");
   if (nav !== state.nav) return;
-  app.innerHTML = `${hero("Study materials")}<div class="card">${cases.length
-    ? `<p class="muted">Study cards, role-play and classroom materials. Choose a case to view or make them.</p>
-      <input type="text" id="q" aria-label="Search your cases" placeholder="Search your cases…" style="margin-bottom:10px"><div id="list"></div>`
-    : `<div class="empty"><p>Materials are made from a finished case, and you have none yet.</p><a class="btn" href="#/new">Create a case</a></div>`}</div>`;
+  app.innerHTML = `${hero("Study materials", { sub: "Study cards, role-play, classroom activities and an infographic, made from a finished case." })}${cases.length
+    ? `<div class="card"><div class="field"><label for="q">Find a case</label><input type="search" id="q" placeholder="Search your cases\u2026" autocomplete="off"></div><div id="list" aria-live="polite"></div></div>`
+    : `<div class="card"><div class="empty">${icon("layers")}<h3>No study materials yet</h3><p>Materials are made from a finished case, and you have none yet.</p><a class="btn" href="#/new">${icon("plus")} Create a case</a></div></div>`}`;
   if (!cases.length) return;
   const row = (c) => `<div class="case-item"><div><a href="#/materials/${c.id}">${esc(c.title)}</a>
-    <div class="small muted">${c.made.length ? esc(MATERIALS.filter(([k]) => c.made.includes(k)).map(([, name]) => name).join(" · ")) : "Nothing made yet"}</div></div>
+    <div class="chips m-made">${c.made.length ? MATERIALS.filter(([k]) => c.made.includes(k)).map(([k, name]) => `<span class="chip">${icon(MAT_ICON[k], "sm")} ${esc(name)}</span>`).join("") : `<span class="muted small">Nothing made yet</span>`}</div></div>
     <a class="btn ghost small" href="#/materials/${c.id}">${c.made.length ? "Open" : "Make"}</a></div>`;
-  const draw = () => { const q = $("#q").value.toLowerCase(); $("#list").innerHTML = cases.filter((c) => c.title.toLowerCase().includes(q)).map(row).join("") || `<p class="muted">No match.</p>`; };
+  const draw = () => { const q = $("#q").value.toLowerCase(); const hit = cases.filter((c) => c.title.toLowerCase().includes(q)); $("#list").innerHTML = hit.map(row).join("") || `<p class="muted">No case matches "${esc($("#q").value)}".</p>`; };
   $("#q").oninput = draw; draw();
 }
 
 /* ------------------------------------------------------------------ one case's materials (its tab and its page) */
 const working = (m) => m && (m.status === "pending" || m.status === "queued" || m.status === "running");
+
+// A line or two that shows what is inside, so the gallery is more than a list of names.
+function matPreview(kind, c) {
+  const n = (a) => (a || []).length;
+  if (kind === "cards") return `${n(c.cards)} cards in ${new Set((c.cards || []).map((x) => x.type)).size} kinds. <em>${esc(String((c.cards || [])[0]?.front || "").slice(0, 90))}</em>`;
+  if (kind === "roleplay") return `<b>${esc(c.title || "Role-play")}</b>: ${n(c.roles)} roles, about ${(c.flow || []).reduce((a, f) => a + (Number(f.minutes) || 0), 0)} minutes.`;
+  if (kind === "classroom") return `${n(c.activities)} activities, ${n(c.quiz)} quiz questions, ${n(c.reflection_questions)} reflection questions.`;
+  if (kind === "infographic") return `<b>${esc(c.title || "Infographic")}</b>: ${n(c.panels)} panels.`;
+  return "";
+}
 
 async function drawMaterials(c, pane, show) {
   const nav = state.nav;
@@ -163,19 +190,26 @@ async function drawMaterials(c, pane, show) {
   // The professor may have moved to another page or tab (which replaces the pane) while this was loading.
   if (nav !== state.nav || !pane.isConnected) return;
   show = show || MATERIALS.map(([k]) => k).find((k) => all[k]?.content) || "";
+  const waiting = MATERIALS.filter(([k]) => working(all[k]));
   pane.innerHTML = `<p class="muted no-print">Optional extras made from this case. Making them never changes the case. Check them before you use them: they are AI-written drafts.</p>
-    <div class="m-list no-print">${MATERIALS.map(([k, name, about]) => {
-      const m = all[k];
-      const status = !m ? `<span class="pill">Not made</span>` : working(m) ? `<span class="pill running"><span class="spinner dark"></span> ${m.status === "running" ? "Writing…" : "Waiting"}</span>`
-        : m.status === "failed" ? `<span class="pill failed">Needs attention</span>` : `<span class="pill ready">Ready</span>`;
-      return `<div class="card"><h3>${name}</h3><p class="muted small">${about}</p><p>${status}</p>
+    <div class="m-gallery no-print">${MATERIALS.map(([k, name, about]) => {
+      const m = all[k], on = show === k && m?.content;
+      const status = !m ? matStatus("neutral", "Not made yet", "circle") : working(m) ? matStatus("running", m.status === "running" ? "Writing\u2026" : "Waiting to start", m.status === "running" ? "refresh" : "clock")
+        : m.status === "failed" ? matStatus("failed", "Could not be made", "alert-circle") : matStatus("ready", "Ready", "check-circle");
+      const preview = working(m) ? `<div class="m-prev" aria-hidden="true"><span class="skeleton"></span><span class="skeleton"></span><span class="skeleton short"></span></div>`
+        : m?.content ? `<p class="m-prev">${matPreview(k, m.content)}</p>` : "";
+      return `<article class="card mcard${on ? " on" : ""}"${on ? ` aria-current="true"` : ""}><div class="mc-head"><span class="mc-ic">${icon(MAT_ICON[k])}</span><h2>${name}</h2></div>
+        <p class="muted small">${about}</p>${preview}<p>${status}</p>
         ${m?.status === "failed" ? `<p class="small">${esc(m.error)}</p>` : ""}${m?.notice ? `<p class="case-notice small">${esc(localTimes(m.notice))}</p>` : ""}
         ${m?.outdated ? `<p class="case-notice small">The case has changed since these were made.</p>` : ""}
-        <div class="toolbar">${m?.content ? `<button class="btn small" data-show="${k}">View</button><a class="btn ghost small" href="/api/cases/${c.id}/export?part=${k}">Word</a>` : ""}
-        ${working(m) ? "" : `<button class="btn ${m?.content ? "ghost " : ""}small" data-make="${k}">${m?.status === "failed" ? "Try again" : m?.content ? "Regenerate" : "Generate"}</button>`}</div></div>`;
+        <div class="toolbar">${m?.content ? `<button class="btn ${on ? "" : "ghost "}small" data-show="${k}" ${on ? `aria-pressed="true"` : ""}>${icon("eye")} ${on ? "Showing" : "View"}</button><a class="btn ghost small" href="/api/cases/${c.id}/export?part=${k}">${icon("download")} Word</a>` : ""}
+        ${working(m) ? "" : `<button class="btn ${m?.content ? "ghost " : ""}small" data-make="${k}">${m?.status === "failed" ? "Try again" : m?.content ? "Regenerate" : "Generate"}</button>`}</div></article>`;
     }).join("")}</div>
     ${aiNotice()}
-    ${all[show]?.content ? `<div class="doc"><div class="case-head"><h2 class="doc-title">${materialLabel(show)}</h2><button class="btn ghost small no-print" id="mPrint">Print</button></div><div id="mBody"></div></div>` : ""}`;
+    ${all[show]?.content ? `<div class="doc m-doc"><div class="case-head"><h2 class="doc-title">${materialLabel(show)}</h2><button class="btn ghost small no-print" id="mPrint">${icon("printer")} Print</button></div><div id="mBody"></div></div>`
+      : waiting.length ? `<section class="card m-wait no-print" aria-busy="true"><h2>Writing your ${waiting.map(([, name]) => name.toLowerCase()).join(" and ")}</h2>
+        <p class="muted">This usually takes a minute or two. You can leave this page: it will be here when you come back.</p>
+        <span class="skeleton title"></span><span class="skeleton"></span><span class="skeleton"></span><span class="skeleton short"></span></section>` : ""}`;
   const body = $("#mBody");
   if (body) {
     const content = all[show].content;
@@ -185,12 +219,12 @@ async function drawMaterials(c, pane, show) {
     // Closed sections print as empty, so open them for the printer.
     $("#mPrint").onclick = () => { $$("details", body).forEach((d) => (d.open = true)); window.print(); };
   }
-  $$("[data-show]", pane).forEach((b) => (b.onclick = () => drawMaterials(c, pane, b.dataset.show)));
+  $$("[data-show]", pane).forEach((b) => (b.onclick = async () => { await drawMaterials(c, pane, b.dataset.show); $("#mBody")?.scrollIntoView?.({ block: "start", behavior: reduceMotion() ? "auto" : "smooth" }); }));
   $$("[data-make]", pane).forEach((b) => (b.onclick = async () => {
     const kind = b.dataset.make, replace = !!all[kind]?.content;
-    if (replace && !confirm(`Replace the current ${materialLabel(kind).toLowerCase()} with a new version?`)) return;
-    busy(b, true, "Starting…");
-    try { await api(`/api/cases/${c.id}/materials`, { method: "POST", json: { kinds: [kind], replace } }); await drawMaterials(c, pane, show); }
+    if (replace && !(await ask(`The current ${materialLabel(kind).toLowerCase()} will be replaced by a new version.`, { title: `Replace the ${materialLabel(kind).toLowerCase()}?`, confirmLabel: "Replace", danger: false }))) return;
+    busy(b, true, "Starting\u2026");
+    try { await api(`/api/cases/${c.id}/materials`, { method: "POST", json: { kinds: [kind], replace } }); await drawMaterials(c, pane, show); announce(`${materialLabel(kind)} are being written.`); }
     catch (e) { toast(e.message, true); busy(b, false); }
   }));
   stopPoll();

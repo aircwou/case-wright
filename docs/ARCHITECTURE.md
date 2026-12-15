@@ -12,7 +12,8 @@ exactly one process.
 | `app.py` | Start-up, error handlers, static files |
 | `config.py` | Settings read from the environment at start |
 | `settings.py` | Settings an administrator changes while the app runs |
-| `routes/` | HTTP endpoints: `accounts`, `cases`, `watch` (Event Monitor), `admin`, `cron` |
+| `routes/` | HTTP endpoints: `accounts`, `cases`, `watch` (Event Monitor), `admin`, `cron`, `quiz` |
+| `quiz.py` | Live quiz: scoring and ranking rules, question writing and checking, game state, host/projector/player views |
 | **Case writing** | |
 | `jobs.py` | The background worker: saves each finished stage, waits and resumes |
 | `ai.py` | What the AI is asked: prompts, the six stages, long sources, news screening |

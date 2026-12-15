@@ -145,6 +145,28 @@ Casewright: download the Word file to change the wording. If you edit the case a
 were made from an earlier version. They are AI-written drafts, so check them before use. Each one counts towards a
 daily limit, and the case text is sent to the AI services to write it.
 
+## Live quiz (quick questions on phones)
+
+A live quiz turns a finished case into 5, 10, 15 or 20 questions (multiple choice and true or false) that up to
+**100 students** answer on their phones with no account, in the style of a classroom quiz show.
+
+1. Open a case, click **Teach this case**, then **Run a live quiz** (or use **Live quiz** in the menu). Choose the number
+   of questions and the time for each (10, 20, 30 or 60 seconds). The questions are written from the student version
+   of the case only, never the teaching note. In demo mode they are sample questions.
+2. **Check and edit every question.** Change the text and answers, mark the correct answer, set the time, move
+   questions up or down, add, delete, or rewrite one. Changes save by themselves.
+3. Click **Open lobby**, then **Open projector screen** on the classroom computer. Students go to the address shown, type
+   the 6-digit code (or scan the QR code) and a nickname.
+4. Click **Start the quiz**. Each question closes when the time is up or everyone has answered. Use the big button for the
+   next step (show the answer, show the leaderboard, next question); keyboard shortcuts are listed under the console.
+   **Skip** drops a question without scoring it, and **End the quiz** shows the final podium.
+
+**Scoring.** A wrong answer scores 0. A correct answer scores 1000 for an instant answer down to 500 at the last
+moment (`1000 x (1 - (time used / time allowed) / 2)`), measured by the server. Every correct answer in a row after the
+first adds 50 points, up to 250. Players who tie share a rank. Players never see the correct answer or anyone else's
+answer before you show it. Download the results as a CSV file from a finished quiz. A quiz stays open for 6 hours, and
+deleting a quiz (or its case) deletes its players and answers.
+
 ## Case Arena (live class game)
 
 Case Arena turns a case into a timed classroom game for up to **100 students**. Students play on their phones without

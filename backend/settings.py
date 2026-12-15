@@ -103,6 +103,9 @@ SPEC = {
     # One per Case Arena game plan designed on request (the plan drafted automatically with each case is not counted).
     "limit_arena_per_user_day": (lambda: 10, _count),
     "limit_arena_global_day": (lambda: 40, _count),
+    # One per live quiz written (and per single question rewritten).
+    "limit_quiz_per_user_day": (lambda: 30, _count),
+    "limit_quiz_global_day": (lambda: 120, _count),
     "limit_scans_per_user_day": (lambda: 5, _count),
     "limit_scans_global_day": (lambda: 30, _count),
     "limit_source_reads_per_user_day": (lambda: 30, _count),

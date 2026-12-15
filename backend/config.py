@@ -49,6 +49,10 @@ ARENA_EVAL_WORKERS = int(os.getenv("CASEWRIGHT_ARENA_EVAL_WORKERS", "8"))       
 ARENA_MAX_EVALS_PER_GAME = int(os.getenv("CASEWRIGHT_ARENA_MAX_EVALS_PER_GAME", "2000"))  # AI scorings (and re-scorings) per game
 ARENA_MAX_ANSWERS_PER_ROUND = int(os.getenv("CASEWRIGHT_ARENA_MAX_ANSWERS_PER_ROUND", "6"))  # official answers per team per round
 
+# Live quiz: a Kahoot-style class game made from a finished case (see backend/quiz.py).
+QUIZ_SESSION_HOURS = float(os.getenv("CASEWRIGHT_QUIZ_SESSION_HOURS", "6"))   # a quiz stays joinable this long once its lobby is opened
+QUIZ_MAX_PLAYERS = int(os.getenv("CASEWRIGHT_QUIZ_MAX_PLAYERS", "100"))       # players in one quiz
+
 
 class ConfigError(RuntimeError):
     """The deployment settings are unsafe or unusable; the app must not start."""

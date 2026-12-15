@@ -339,7 +339,52 @@ CREATE INDEX idx_arena_scores_sub ON arena_scores (submission_id);
 CREATE INDEX idx_arena_events_session ON arena_events (session_id, id)
 """
 
-MIGRATIONS = [(1, "baseline", BASELINE), (2, "foundation", FOUNDATION), (3, "materials", MATERIALS), (4, "share_infographic", SHARE_INFOGRAPHIC), (5, "arena", ARENA)]
+# 6: Live quiz (Kahoot-style class game made from a case; see backend/quiz.py).
+QUIZ = """
+CREATE TABLE quiz_sessions (
+  id TEXT PRIMARY KEY,
+  case_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  code TEXT NOT NULL UNIQUE,             -- 6 digits, typed by students
+  title TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL,                  -- generating | setup | lobby | question | reveal | board | finished
+  questions_json TEXT NOT NULL DEFAULT '[]',
+  settings_json TEXT NOT NULL DEFAULT '{}',
+  state_json TEXT NOT NULL DEFAULT '{}', -- error, notice, which questions have been scored
+  q_idx INTEGER NOT NULL DEFAULT -1,     -- the current question, -1 before the first
+  question_started_at {float},           -- server time at which the current question opened
+  rev INTEGER NOT NULL DEFAULT 1,        -- bumped on every phase change; clients refresh when it moves
+  expires_at {float} NOT NULL,
+  created_at {float} NOT NULL,
+  updated_at {float} NOT NULL
+);
+CREATE TABLE quiz_players (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  token_hash TEXT NOT NULL,
+  score INTEGER NOT NULL DEFAULT 0,
+  streak INTEGER NOT NULL DEFAULT 0,
+  joined_at {float} NOT NULL,
+  UNIQUE (session_id, name)
+);
+CREATE TABLE quiz_answers (
+  session_id TEXT NOT NULL,
+  player_id TEXT NOT NULL,
+  q_index INTEGER NOT NULL,
+  choice INTEGER NOT NULL,
+  elapsed_ms INTEGER NOT NULL,
+  correct INTEGER NOT NULL DEFAULT 0,
+  points INTEGER NOT NULL DEFAULT 0,     -- the speed score when the answer arrives; plus the streak bonus once the question is scored
+  PRIMARY KEY (session_id, player_id, q_index)
+);
+CREATE INDEX idx_quiz_sessions_user ON quiz_sessions (user_id, created_at);
+CREATE INDEX idx_quiz_sessions_case ON quiz_sessions (case_id);
+CREATE INDEX idx_quiz_players_session ON quiz_players (session_id);
+CREATE INDEX idx_quiz_answers_question ON quiz_answers (session_id, q_index)
+"""
+
+MIGRATIONS = [(1, "baseline", BASELINE), (2, "foundation", FOUNDATION), (3, "materials", MATERIALS), (4, "share_infographic", SHARE_INFOGRAPHIC), (5, "arena", ARENA), (6, "quiz", QUIZ)]
 
 
 def statements(script: str, dialect: str) -> list[str]:

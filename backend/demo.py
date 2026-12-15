@@ -329,3 +329,116 @@ def arena_content(case: dict, pkg: dict, reg: list[dict]) -> dict:
                   for s in stakes[:6]],
         "wildcards": [], "missions": [], "team_names": [],
     }
+
+
+# ---------------------------------------------------------------------------------------------- live quiz
+def _perturb(value: str) -> list[str]:
+    """Wrong-looking versions of a figure such as "21%" or "1,150": the same shape, a different number."""
+    m = re.search(r"\d[\d,]*(?:\.\d+)?", value or "")
+    if not m:
+        return []
+    raw = m.group(0)
+    n = float(raw.replace(",", ""))
+    out = []
+    for f in (2.0, 0.5, 1.5, 0.75, 3.0):
+        v = n * f
+        if "." in raw:
+            txt = f"{v:,.1f}" if "," in raw else f"{v:.1f}"
+        else:
+            txt = f"{round(v):,}" if "," in raw else str(round(v))
+        cand = value[:m.start()] + txt + value[m.end():]
+        if cand != value and cand not in out:
+            out.append(cand)
+    return out
+
+
+def quiz_questions(case: dict, pkg: dict, count: int, time_limit: int, avoid=()) -> list[dict]:
+    """Sample live-quiz questions built from what students may see (the case narrative, exhibits, stakeholders and
+    key facts; never the teaching note). Deterministic: the same case always gives the same questions."""
+    import random
+    import zlib
+    bp, ex, a = pkg.get("blueprint") or {}, pkg.get("exhibits") or {}, pkg.get("analysis") or {}
+    rng = random.Random(zlib.crc32((bp.get("title") or case.get("title") or "case").encode("utf-8")))
+    prot = (bp.get("protagonist") or {}).get("name") or ""
+    org = (bp.get("organisation") or {}).get("name") or ""
+    stakes = [s for s in ex.get("stakeholders") or [] if s.get("name")]
+    opts = [o["name"] for o in bp.get("options") or [] if o.get("name")]
+    kinds: dict[str, list[dict]] = {k: [] for k in ("who", "table", "figure", "fact", "stake", "option")}
+
+    def add(kind, text, correct, pool, why, diff="medium", tf=False):
+        kinds[kind].append({"text": text, "correct": correct, "pool": [p for p in pool if p and p != correct],
+                            "why": why, "diff": diff, "tf": tf})
+
+    if prot:
+        pool = [s["name"] for s in stakes if s["name"] != prot] + ["The chief financial officer", "The head of stores", "An outside consultant"]
+        add("who", "Who has to make the decision in this case?", prot, pool, f"{prot} is the protagonist of the case.", "easy")
+    if org:
+        add("who", "Which organisation is this case about?", org, ["Northwind Traders Ltd.", "Alder and Finch Co.", "Meridian Holdings"],
+            f"The case is set at {org}.", "easy")
+    for o in opts[:2]:
+        add("option", f"Which of these is one of the options the case puts to {prot or 'the decision-maker'}?", o,
+            ["Selling the company to a rival", "Laying off half of the workforce", "Ending every customer programme"],
+            f"“{o}” is one of the options set out in the case.", "easy")
+    for ti, e in enumerate(ex.get("exhibits") or []):
+        cols, rows, title = e.get("columns") or [], e.get("rows") or [], e.get("title") or f"Exhibit {ti + 1}"
+        for r in rows[:3]:
+            for c in range(1, min(len(cols), len(r))):
+                if not r[c]:
+                    continue
+                same_col = [x[c] for x in rows if len(x) > c and x[c] != r[c]]
+                add("table", f"In the exhibit “{title}”, what is the value for “{r[0]}” under “{cols[c]}”?", str(r[c]),
+                    same_col + [x for i, x in enumerate(r[1:], 1) if i != c] + _perturb(str(r[c])),
+                    f"Exhibit {ti + 1} gives {r[c]} for {r[0]} ({cols[c]}).", "medium" if c > 1 else "easy")
+    for f in a.get("figures") or []:
+        if f.get("label") and f.get("value"):
+            add("figure", f"What does the case give as the figure for “{f['label']}”?", str(f["value"]),
+                [str(g["value"]) for g in a["figures"] if g is not f and g.get("value")] + _perturb(str(f["value"])),
+                f"The case states {f['label']}: {f['value']}.", "easy")
+    for i, fact in enumerate(a.get("key_facts") or []):
+        fact = re.sub(r"\s+", " ", str(fact)).strip().rstrip(".")
+        if not fact:
+            continue
+        fake = _perturb(fact) if re.search(r"\d", fact) else []
+        if i % 2 and fake:
+            add("fact", f"True or false: {fake[0]}.", "False", ["True"], f"The case says: {fact}.", "medium", tf=True)
+        else:
+            add("fact", f"True or false: {fact}.", "True", ["False"], f"The case says: {fact}.", "easy", tf=True)
+    for i, s in enumerate(stakes):
+        if s.get("role") and len(stakes) > 2:
+            add("stake", f"Which stakeholder is described as “{s['role']}”?", s["name"],
+                [x["name"] for x in stakes if x is not s] + ["The board", "A rival retailer"],
+                f"{s['name']} appears in the case as {s['role']}.", "easy")
+        if s.get("position") and len(stakes) > 1:
+            other = stakes[(i + 1) % len(stakes)]
+            fake = i % 2 and other.get("position") and other["position"] != s["position"]
+            add("stake", f"True or false: {s['name']} is described as follows: “{other['position'] if fake else s['position']}”.",
+                "False" if fake else "True", ["True" if fake else "False"],
+                f"The case describes {s['name']}'s position as “{s['position']}”.", "medium", tf=True)
+    # one question of each kind in turn, so the quiz is varied
+    order, queues = [], [list(v) for v in kinds.values() if v]
+    while any(queues):
+        for q in queues:
+            if q:
+                order.append(q.pop(0))
+    seen = {str(x).strip().lower() for x in avoid}
+    fresh = [c for c in order if c["text"].strip().lower() not in seen] or order
+    out = []
+    for c in fresh[:count]:
+        if c["tf"]:
+            options, correct = ["True", "False"], 0 if c["correct"] == "True" else 1
+        else:
+            pool, picked = [], []
+            for p in c["pool"]:
+                if p.lower() not in {x.lower() for x in picked} and len(picked) < 3:
+                    picked.append(p)
+            for p in ("Not stated in the case", "None of the above", "All of the above"):
+                if len(picked) < 3 and p not in picked:
+                    picked.append(p)
+            options = picked[:]
+            correct = rng.randrange(4)
+            options.insert(correct, c["correct"])
+        out.append({"type": "true_false" if c["tf"] else "multiple_choice", "text": c["text"], "options": options,
+                    "correct": correct, "explanation": c["why"] + " (Demo mode sample question.)",
+                    "difficulty": c["diff"], "time": time_limit})
+    return out
+

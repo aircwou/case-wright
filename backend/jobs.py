@@ -324,3 +324,5 @@ def resume_interrupted() -> None:
         submit_task(arena_session.blueprint_job, g["id"], None)
     for sc in db.q("SELECT id FROM arena_scores WHERE status='pending'"):
         submit_eval(arena_session.evaluate_job, sc["id"])
+    from . import quiz   # live quizzes whose questions were being written
+    quiz.resume_interrupted()

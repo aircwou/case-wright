@@ -7,8 +7,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import arena_session, config, crypto, db, fetch, ingest, jobs, limits, llm, monitor, security
-from .routes import accounts, admin, arena, cases, cron, watch
+from . import arena_session, config, crypto, db, fetch, ingest, jobs, limits, llm, monitor, quiz, security
+from .routes import accounts, admin, arena, cases, cron, quiz as quiz_routes, watch
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("casewright")
@@ -55,6 +55,11 @@ async def _arena_unavailable(_, e):
     return JSONResponse({"detail": str(e)}, status_code=503)
 
 
+@app.exception_handler(quiz.QuizError)
+async def _quiz_err(_, e):
+    return JSONResponse({"detail": str(e)}, status_code=e.status)
+
+
 @app.exception_handler(crypto.SecretError)
 async def _secret_err(_, e):
     return JSONResponse({"detail": str(e)}, status_code=500)
@@ -78,7 +83,7 @@ async def _unencodable(_, e):
     return JSONResponse({"detail": "The text contains characters that can't be used."}, status_code=400)
 
 
-for module in (accounts, cases, watch, admin, cron, arena):
+for module in (accounts, cases, watch, admin, cron, arena, quiz_routes):
     app.include_router(module.router)
 
 

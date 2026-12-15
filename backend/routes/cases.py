@@ -4,7 +4,7 @@ import secrets
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 
-from .. import ai, arena_session, auth, config, db, demo, evidence, export, ingest, jobs, limits, llm, materials, research, security, settings
+from .. import ai, arena_session, auth, config, db, demo, evidence, export, ingest, jobs, limits, llm, materials, quiz, research, security, settings
 from .access import own_case as _own_case
 
 router = APIRouter()
@@ -199,6 +199,7 @@ def delete_case(cid: str, user=Depends(auth.current_user)):
     _own_case(cid, user)
     with db.tx() as t:
         arena_session.purge_case(t, cid)   # the class games made from this case, with their students' answers
+        quiz.purge_case(t, cid)            # and its live quizzes, with their players
         t.execute("DELETE FROM case_versions WHERE case_id=?", (cid,))
         t.execute("DELETE FROM case_stages WHERE case_id=?", (cid,))
         t.execute("DELETE FROM case_materials WHERE case_id=?", (cid,))

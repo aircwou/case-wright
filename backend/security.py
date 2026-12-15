@@ -280,6 +280,7 @@ _QUOTAS = {
     "refine": ("limit_refines_per_user_day", "limit_refines_global_day", "AI revisions"),
     "material": ("limit_materials_per_user_day", "limit_materials_global_day", "learning materials"),
     "arena": ("limit_arena_per_user_day", "limit_arena_global_day", "Case Arena game plans"),
+    "quiz": ("limit_quiz_per_user_day", "limit_quiz_global_day", "live quiz writings"),
     "scan": ("limit_scans_per_user_day", "limit_scans_global_day", "manual scans"),
     "source_read": ("limit_source_reads_per_user_day", "limit_source_reads_global_day", "source readings"),
 }

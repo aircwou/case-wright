@@ -1,0 +1,122 @@
+/* Casewright design tokens. The ONLY place raw colour values, radii, spacing, type sizes and motion timings are defined.
+   Every other stylesheet uses var(--token). Light is the default; dark follows the system or the user's choice
+   (html[data-theme="dark"|"light"], set by theme-init.js). The classroom projector view uses the dark theme plus the stage scale. */
+
+:root {
+  color-scheme: light;
+
+  /* ---- brand (AIRC crimson, used for actions and the active state only) ---- */
+  --brand: #d1304f;            /* fills: primary button, active marker. White text on it is 4.9:1 */
+  --brand-strong: #b3223f;     /* hover/pressed fill, and link text on light surfaces (6:1 on the page) */
+  --brand-soft: #fbe9ed;       /* tint behind selected items */
+  --on-brand: #ffffff;
+
+  /* ---- neutrals ---- */
+  --surface-0: #f7f4f5;        /* page canvas */
+  --surface-1: #ffffff;        /* cards, inputs */
+  --surface-2: #f1edef;        /* inset areas, table headers, code */
+  --surface-nav: #25212a;      /* sidebar */
+  --on-nav: #f4eff2;
+  --on-nav-muted: #c9c1c6;
+  --border: #e4dde0;
+  --border-strong: #cfc5ca;
+  --input-border: #8a7f85;     /* 3:1 on surface-0 and surface-1 */
+  --text: #231f26;
+  --text-muted: #5b5560;       /* 6.5:1 on surface-1, 5.9:1 on surface-0 */
+  --text-subtle: #6c6570;      /* 4.85:1 on surface-2, 5.15:1 on surface-0: fine print only, never the only carrier of meaning */
+  --scrim: rgba(23, 21, 26, .5);
+
+  /* ---- status. Each one has bg, fg (4.5:1 on its bg) and border; always shown with an icon or a word ---- */
+  --success-bg: #e8f6ee;  --success-fg: #0b6b3e;  --success-border: #9bd6b6;  --success: #0b7a45;
+  --warning-bg: #fff3dc;  --warning-fg: #7a3d05;  --warning-border: #f0c77d;  --warning: #b45309;
+  --info-bg: #e8f0fd;     --info-fg: #1a4fb5;     --info-border: #aac4f2;     --info: #1d5fd1;
+  --neutral-bg: #efeaed;  --neutral-fg: #4c4650;  --neutral-border: #d6cdd2;
+  /* Danger is a different hue family from the brand on purpose: it means destroy, stop, error, time is up. Never use it for decoration. */
+  --danger: #b42318;      --danger-bg: #fdecea;   --danger-fg: #8f1d12;       --danger-border: #f2b3ac;   --on-danger: #ffffff;
+  --live: #1d5fd1;             /* a game or generation that is running right now (with a pulsing dot AND the word Live) */
+
+  /* ---- focus ---- */
+  --focus: #1f5fd6;            /* 3px ring, 3:1 against every surface; the brand colour is too close to danger to carry focus */
+  --focus-on-dark: #ffffff;
+
+  /* ---- team identity (colour-blind-safe set; always paired with a shape glyph and a name) ---- */
+  --team-1: #1f6feb; --team-2: #d9480f; --team-3: #2f9e44; --team-4: #8e44ad; --team-5: #c2255c; --team-6: #0c8599;
+
+  /* ---- type ---- */
+  --font-sans: "Poppins", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-serif: "Source Serif 4", Georgia, "Times New Roman", serif;   /* case documents and long help articles */
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --fs-caption: 12px; --lh-caption: 16px;   /* labels only, never body text */
+  --fs-small: 14px;   --lh-small: 20px;
+  --fs-body: 16px;    --lh-body: 24px;
+  --fs-lead: 18px;    --lh-lead: 28px;
+  --fs-h3: 20px;      --lh-h3: 28px;
+  --fs-h2: 24px;      --lh-h2: 32px;
+  --fs-h1: 32px;      --lh-h1: 40px;
+  --fs-display: 48px; --lh-display: 52px;
+  --fs-read: 18px;    --lh-read: 1.7;       /* case document body */
+  --measure: 70ch;                           /* reading column */
+
+  /* ---- space (4pt) ---- */
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px; --sp-7: 48px; --sp-8: 64px;
+
+  /* ---- shape and depth ---- */
+  --r-sm: 8px; --r-md: 12px; --r-lg: 20px; --r-pill: 9999px;
+  --shadow-1: 0 1px 2px rgba(35, 31, 38, .06), 0 1px 1px rgba(35, 31, 38, .04);                 /* raised: cards */
+  --shadow-2: 0 12px 32px -8px rgba(35, 31, 38, .28), 0 2px 6px rgba(35, 31, 38, .08);            /* overlay: menus, dialogs, toasts */
+
+  /* ---- motion: transform and opacity only; exits ~65% of enters ---- */
+  --dur-instant: 100ms; --dur-base: 200ms; --dur-slow: 320ms;
+  --ease-out: cubic-bezier(.2, .8, .2, 1); --ease-in: cubic-bezier(.4, 0, 1, 1);
+
+  /* ---- layout ---- */
+  --sidebar-w: 248px; --sidebar-w-compact: 72px; --content-w: 1120px; --bar-h: 64px;
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --target: 44px;              /* minimum touch/click target */
+
+  /* ---- z-index scale ---- */
+  --z-base: 0; --z-sticky: 10; --z-nav: 20; --z-dropdown: 30; --z-modal: 40; --z-toast: 50; --z-skip: 60;
+
+  /* ---- Arena stage (projector) scale: readable from 8 m ---- */
+  --stage-text: 32px; --stage-title: 56px; --stage-clock: 128px;
+  /* ---- Arena block: a QR code must stay dark-on-white in both themes, so this value is deliberately the same in dark ---- */
+  --qr-bg: #ffffff;
+
+  --inset: 16px;
+}
+@media (min-width: 1024px) { :root { --inset: 24px; } }
+
+/* ------------------------------------------------------------------ dark theme: tonal, not inverted */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --brand: #e5546f; --brand-strong: #ff8aa0; --brand-soft: #3a1b25; --on-brand: #1a0d12;
+  --surface-0: #141216; --surface-1: #1d1a20; --surface-2: #272329; --surface-nav: #100e12; --on-nav: #f1ecef; --on-nav-muted: #b5adb2;
+  --border: #2f2a32; --border-strong: #433d46; --input-border: #8f858c;
+  --text: #f1ecef; --text-muted: #b9b1b6; --text-subtle: #9a9298; --scrim: rgba(0, 0, 0, .65);
+  --success-bg: #12301f; --success-fg: #7fdca8; --success-border: #25683f; --success: #4cc283;
+  --warning-bg: #3a2a0c; --warning-fg: #f6c571; --warning-border: #75521a; --warning: #f0a93b;
+  --info-bg: #15294d; --info-fg: #9dc0ff; --info-border: #2f5599; --info: #6fa3ff;
+  --neutral-bg: #2a262c; --neutral-fg: #cfc7cc; --neutral-border: #433d46;
+  --danger: #f2705f; --danger-bg: #3d1713; --danger-fg: #ffb4a8; --danger-border: #7a2f27; --on-danger: #1a0b09;
+  --live: #6fa3ff; --focus: #8fb8ff;
+  --team-1: #6ea8ff; --team-2: #ff9a62; --team-3: #62d27a; --team-4: #c58be6; --team-5: #ff7aa8; --team-6: #4fd1e0;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, .5); --shadow-2: 0 16px 40px -8px rgba(0, 0, 0, .7), 0 0 0 1px rgba(255, 255, 255, .06);
+}
+/* "System" (no data-theme attribute): follow the operating system. Keep this block identical to the dark block above. */
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme]) {
+    color-scheme: dark;
+    --brand: #e5546f; --brand-strong: #ff8aa0; --brand-soft: #3a1b25; --on-brand: #1a0d12;
+    --surface-0: #141216; --surface-1: #1d1a20; --surface-2: #272329; --surface-nav: #100e12; --on-nav: #f1ecef; --on-nav-muted: #b5adb2;
+    --border: #2f2a32; --border-strong: #433d46; --input-border: #8f858c;
+    --text: #f1ecef; --text-muted: #b9b1b6; --text-subtle: #9a9298; --scrim: rgba(0, 0, 0, .65);
+    --success-bg: #12301f; --success-fg: #7fdca8; --success-border: #25683f; --success: #4cc283;
+    --warning-bg: #3a2a0c; --warning-fg: #f6c571; --warning-border: #75521a; --warning: #f0a93b;
+    --info-bg: #15294d; --info-fg: #9dc0ff; --info-border: #2f5599; --info: #6fa3ff;
+    --neutral-bg: #2a262c; --neutral-fg: #cfc7cc; --neutral-border: #433d46;
+    --danger: #f2705f; --danger-bg: #3d1713; --danger-fg: #ffb4a8; --danger-border: #7a2f27; --on-danger: #1a0b09;
+    --live: #6fa3ff; --focus: #8fb8ff;
+    --team-1: #6ea8ff; --team-2: #ff9a62; --team-3: #62d27a; --team-4: #c58be6; --team-5: #ff7aa8; --team-6: #4fd1e0;
+    --shadow-1: 0 1px 2px rgba(0, 0, 0, .5); --shadow-2: 0 16px 40px -8px rgba(0, 0, 0, .7), 0 0 0 1px rgba(255, 255, 255, .06);
+  }
+}

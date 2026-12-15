@@ -205,3 +205,13 @@ def materials(kind: str, pkg: dict) -> dict:
             "quiz": [{"question": f"Sample question {n}", "choices": ["First", "Second", "Third"], "answer": 0,
                       "explanation": "(Demo mode) Why the first is right.", "basis": "Opening"} for n in (1, 2, 3)],
             "reflection_questions": ["What would you have done?"]}
+
+
+def ideas(topic: str, items: list[dict]) -> list[dict]:
+    """Sample case ideas for demo mode: one per news item, with a placeholder decision."""
+    return [{"title": f"{it['title'].split(' - ')[0][:120]}: what should the company do next?",
+             "protagonist": "A senior manager of the company in the story",
+             "dilemma": "What should leadership decide next? (demo mode: a sample, not written from the news)",
+             "why": "Students weigh the trade-offs the story raises. Add an AI provider for ideas written from the news.",
+             "concepts": ["Strategy", "Decision-making"], "industry": "General", "lead": i, "also": []}
+            for i, it in enumerate(items[:3])]

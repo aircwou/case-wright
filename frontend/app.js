@@ -331,6 +331,69 @@ async function viewNew() {
 
 const startOver = () => { state.wizard = null; viewNew(); };
 
+// An optional extra under the usual choices: a topic in, three case ideas from the latest news out.
+function ideasBox() {
+  const w = state.wizard;
+  return `<div class="card" id="ideaBox">
+    <h2>Not sure what to write about?</h2>
+    <p class="muted">Type a topic. We read the latest business news about it and suggest three cases you could write. Choose one to carry on, or ignore this and use a source above.</p>
+    <div class="row"><div class="field"><label for="topic">Topic</label>
+      <input id="topic" type="text" maxlength="160" placeholder="e.g. quick commerce, electric two-wheelers, airline pricing" value="${esc(w.topic || "")}"></div>
+      <div class="field"><label for="region">Where in the world? <span class="hint">(optional)</span></label>
+      <select id="region">${["", "India", "United States", "United Kingdom", "Singapore", "Australia", "Canada"].map((r) => `<option value="${r}" ${w.region === r ? "selected" : ""}>${r || "Anywhere"}</option>`).join("")}</select></div></div>
+    <div id="ideas">${w.ideas ? ideasHtml(w.ideas) : ""}</div>
+    <div class="actions"><button class="btn" id="suggest" type="button">${w.ideas ? "Suggest again" : "Suggest case ideas"}</button><span class="muted small" id="suggestHint"></span></div>
+  </div>`;
+}
+
+function bindIdeasBox() {
+  const w = state.wizard;
+  $("#topic").oninput = () => (w.topic = $("#topic").value);
+  $("#region").onchange = () => (w.region = $("#region").value);
+  $("#topic").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); findIdeas(); } };
+  $("#suggest").onclick = findIdeas;
+  $$("#ideas [data-pick]").forEach((b) => (b.onclick = () => pickIdea(w.ideas[Number(b.dataset.pick)], b)));
+}
+
+const ideasHtml = (list) => list.length ? `<h3 class="picks-title">Three cases you could write</h3><div class="picks">${list.map((x, i) => `<article class="pick">
+    <span class="pick-no" aria-hidden="true">${i + 1}</span>
+    <div><h4>${esc(x.title)}</h4>
+    ${x.protagonist ? `<p class="small muted">Decision maker: ${esc(x.protagonist)}</p>` : ""}
+    <p><b>The dilemma:</b> ${esc(x.dilemma)}</p>
+    ${x.why ? `<p><b>Why it teaches well:</b> ${esc(x.why)}</p>` : ""}
+    ${x.concepts?.length ? `<p class="chips">${x.concepts.map((c) => `<span class="chip">${esc(c)}</span>`).join("")}</p>` : ""}
+    <details class="small"><summary>Based on today's news</summary><ul>${x.based_on.map((n) => `<li><a href="${esc(n.url)}" target="_blank" rel="noopener noreferrer">${esc(n.title)}</a>${n.source ? ` <span class="muted">(${esc(n.source)})</span>` : ""}</li>`).join("")}</ul></details>
+    <div class="actions"><button class="btn small" data-pick="${i}">Write this case</button></div></div></article>`).join("")}</div>`
+  : `<p class="muted">We couldn't find recent news about that. Try a broader topic, or another region.</p>`;
+
+async function findIdeas() {
+  const w = state.wizard, b = $("#suggest");
+  w.topic = $("#topic").value.trim(); w.region = $("#region").value;
+  if (w.topic.length < 3) return toast("Please type a topic of at least a few letters.", true);
+  busy(b, true, "Reading the latest news…"); $("#suggestHint").textContent = "This usually takes 10 to 40 seconds.";
+  const nav = state.nav;
+  try {
+    const r = await api("/api/topics/suggest", { method: "POST", json: { topic: w.topic, region: w.region } });
+    w.ideas = r.ideas;
+    if (nav !== state.nav) return;
+    drawSourceStep();
+    $("#ideaBox").scrollIntoView?.({ block: "nearest" });
+  } catch (e) { toast(e.message, true); busy(b, false); $("#suggestHint").textContent = ""; }
+}
+
+async function pickIdea(idea, b) {
+  const w = state.wizard, nav = state.nav, lead = idea.based_on[0];
+  $$("#ideas button").forEach((x) => (x.disabled = true));
+  busy(b, true, "Reading the news…"); $("#suggestHint").textContent = "We read the story behind this idea. This usually takes 20 to 60 seconds.";
+  try {
+    w.source = await api("/api/sources/news", { method: "POST", json: { title: idea.title, dilemma: idea.dilemma, industry: idea.industry,
+      lead_title: lead.title, lead_url: lead.url, lead_summary: idea.summary || "" } });
+    w.step = 2; w.fields = {};
+    if (nav !== state.nav) return toast("Your case idea is ready. Open New case to carry on.");
+    drawContextStep();
+  } catch (e) { toast(e.message, true); $$("#ideas button").forEach((x) => (x.disabled = false)); busy(b, false); $("#suggestHint").textContent = ""; }
+}
+
 function drawSourceStep() {
   const w = state.wizard;
   w.step = 1;
@@ -345,7 +408,8 @@ function drawSourceStep() {
       <div id="srcInput"></div>
       ${aiNotice()}
       <div class="actions"><button class="btn big" id="next">Continue →</button>${w.url || w.text || w.file ? `<button class="btn ghost" id="over">Start over</button>` : ""}<span class="muted small" id="nextHint"></span></div>
-    </div>`;
+    </div>${ideasBox()}`;
+  bindIdeasBox();
   $$(".tile").forEach((b) => (b.onclick = () => { w.kind = b.dataset.k; drawSourceStep(); }));
   const box = $("#srcInput");
   if (w.kind === "url") {

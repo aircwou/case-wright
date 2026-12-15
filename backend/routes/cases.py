@@ -4,7 +4,7 @@ import secrets
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 
-from .. import ai, auth, config, db, demo, export, ingest, jobs, limits, llm, materials, security, settings
+from .. import ai, auth, config, db, demo, export, ingest, jobs, limits, llm, materials, research, security, settings
 
 router = APIRouter()
 
@@ -35,6 +35,22 @@ def read_source(kind: str = Form(...), url: str = Form(""), text: str = Form("")
             if analyze:
                 result["analysis"] = _analysis(result["text"], {})
     return result
+
+
+@router.post("/api/sources/news")
+def read_picked_idea(body: limits.PickedIdeaIn, user=Depends(auth.current_user)):
+    """The professor picked a suggested case idea: read the news it rests on and suggest the teaching context."""
+    with security.slow_slot("read", user["id"]):
+        with security.quota("source_read", user["id"]):
+            pass
+        with llm.attribution(user_id=user["id"]):
+            news = research.research_event(body.lead_title.strip(), body.lead_url.strip(), body.lead_summary.strip())
+            title = body.title.strip()
+            text = f"Case idea: {title}\nThe decision to build the case on: {body.dilemma.strip()}\n\n{news}"
+            hint = {"industry": body.industry.strip()} if body.industry.strip() else {}
+            return {"kind": "event", "title": title, "text": text, "chars": len(text),
+                    "ref": db.dumps({"title": body.lead_title.strip()[:150], "url": body.lead_url.strip()[:300]}),
+                    "analysis": _analysis(text, hint)}
 
 
 @router.post("/api/cases")

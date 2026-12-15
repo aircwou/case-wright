@@ -261,6 +261,56 @@ def related_items(title: str, limit: int = 8) -> list[dict]:
     need = min(2, len(words))
     return [i for i in found if len(words & _story_words(f"{i['title']} {i['summary']}")) >= need][:limit]
 
+IDEAS = 3
+SAME_STORY = 0.6  # two headlines sharing this share of their words are one story told by two outlets
+NEWS_FOR_IDEAS = 15
+
+
+def news_for_topic(topic: str, region: str = "") -> list[dict]:
+    """The latest different news stories about `topic` (two days back, or further for a quiet topic).
+    Raises FeedError when the feeds cannot be reached."""
+    items = fetch_items([google_news_feed(topic, region)])
+    if len(items) < 8:
+        seen = {x["url"] for x in items}
+        items += [i for i in fetch_items([google_news_feed(topic, region, recent=False)]) if i["url"] not in seen]
+    out, words = [], []
+    for item in items:
+        w = _story_words(item["title"])
+        if w and not any(len(w & o) / min(len(w), len(o)) >= SAME_STORY for o in words):
+            out.append(item)
+            words.append(w)
+    return out[:NEWS_FOR_IDEAS]
+
+
+def _text(value, limit: int) -> str:
+    return " ".join(str(value or "").split())[:limit]
+
+
+def suggest_ideas(topic: str, region: str = "") -> list[dict]:
+    """Up to three case ideas about `topic`, written from its latest news. Each names the news it is based on.
+    Raises FeedError when the feeds cannot be reached; returns [] when there is no news about the topic."""
+    items = news_for_topic(topic, region)
+    if not items:
+        return []
+    with _time_limit(WATCHLIST_SECONDS):
+        raw = demo.ideas(topic, items) if settings.demo_mode() else ai.suggest_case_ideas(topic, items)
+    ideas, leads = [], set()
+    for x in raw:
+        lead = x.get("lead")
+        if not isinstance(lead, int) or not 0 <= lead < len(items) or lead in leads:
+            continue  # an idea must rest on a real item, and two ideas must not rest on the same one
+        title, dilemma = _text(x.get("title"), 200), _text(x.get("dilemma"), 400)
+        if not title or not dilemma:
+            continue
+        leads.add(lead)
+        also = [i for i in dict.fromkeys(x.get("also") or []) if isinstance(i, int) and 0 <= i < len(items) and i != lead]
+        based_on = [{k: items[i][k] for k in ("title", "url", "source", "published")} for i in [lead] + also[:2]]
+        ideas.append({"title": title, "protagonist": _text(x.get("protagonist"), 200), "dilemma": dilemma,
+                      "why": _text(x.get("why"), 400), "concepts": [_text(c, 60) for c in (x.get("concepts") or [])[:4] if c],
+                      "industry": _text(x.get("industry"), 80), "based_on": based_on,
+                      "summary": items[lead]["summary"]})
+    return ideas[:IDEAS]
+
 
 _scheduler = None
 

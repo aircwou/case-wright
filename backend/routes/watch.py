@@ -82,6 +82,20 @@ def list_events(status: str = "new", user=Depends(auth.current_user)):
                 (user["id"], status))
 
 
+@router.post("/api/topics/suggest")
+def suggest(body: limits.TopicIn, user=Depends(auth.current_user)):
+    """Start from a topic: read the latest news about it and suggest three case ideas to write."""
+    with security.slow_slot("read", user["id"]):
+        with security.quota("source_read", user["id"]):
+            pass  # counted before the work, whether or not it finds anything
+        try:
+            with llm.attribution(user_id=user["id"]):
+                found = monitor.suggest_ideas(body.topic.strip(), body.region.strip())
+        except monitor.FeedError as e:
+            raise HTTPException(502, str(e))
+    return {"ideas": found}
+
+
 @router.post("/api/events/{eid}/dismiss")
 def dismiss(eid: str, user=Depends(auth.current_user)):
     db.ex("UPDATE events SET status='dismissed' WHERE id=? AND user_id=?", (eid, user["id"]))

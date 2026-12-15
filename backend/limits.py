@@ -148,5 +148,19 @@ class WatchIn(BaseModel):
     active: bool = True
 
 
+class TopicIn(BaseModel):
+    topic: str = Field(min_length=3, max_length=160)
+    region: str = Field("", max_length=40)
+
+
+class PickedIdeaIn(BaseModel):
+    title: str = Field(min_length=3, max_length=200)
+    dilemma: str = Field("", max_length=400)
+    industry: str = Field("", max_length=80)
+    lead_title: str = Field(min_length=3, max_length=500)
+    lead_url: str = Field(min_length=8, max_length=2000)
+    lead_summary: str = Field("", max_length=1000)
+
+
 class DraftIn(BaseModel):
     context: ContextDict = {}

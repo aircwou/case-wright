@@ -82,61 +82,50 @@ function classroom(m) {
 }
 
 /* ------------------------------------------------------------------ infographic */
-// Drawn with AntV Infographic (frontend/vendor, MIT), loaded only when an infographic is opened.
-// The library's boxes have a fixed height and long text spills over: every text panel uses one card whose
-// height can be set, tall enough for the longest text materials.panels() lets through.
-const CARD = { template: "list-grid-badge-card", design: { item: { type: "badge-card", width: 260, height: 150 } } };
-const IG_FONT = "Poppins, Arial, sans-serif";
-let igLibrary = null;
-function loadInfographicLibrary() {
-  igLibrary = igLibrary || new Promise((resolve, reject) => {
-    const s = document.createElement("script");
-    s.src = "/static/vendor/infographic.min.js";
-    s.onload = () => {
-      // The library's own web fonts live on another company's server: use this site's font instead.
-      AntVInfographic.getFonts().forEach((f) => (f.fontWeight = {}));
-      AntVInfographic.setDefaultFont(IG_FONT);
-      resolve(AntVInfographic);
-    };
-    s.onerror = () => { s.remove(); igLibrary = null; reject(new Error("The drawing tool could not be loaded. Please try again.")); };
-    document.head.appendChild(s);
-  });
-  return igLibrary;
+// One poster per case, drawn with plain HTML and CSS (no drawing library): a title band, a coloured
+// numbered section for each panel, and the dilemma in a closing band. Every piece of text goes through
+// esc(), and the only numbers put into styles are ones this code computes.
+const IG_ICONS = {
+  figures: '<path d="M5 9h14M5 15h14M10 3 8 21M16 3l-2 18"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
+  timeline: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  stakeholders: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><circle cx="17.5" cy="9" r="2.5"/><path d="M17 14.2c2.9.2 4.5 2.2 4.5 5"/>',
+  options: '<path d="M12 3v6M12 9 5 15v6M12 9l7 6v6M9 6l3-3 3 3"/>',
+};
+const igIcon = (type) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IG_ICONS[type] || IG_ICONS.figures}</svg>`;
+
+const igFigures = (items) => `<div class="ig-figures">${items.map((x) => `<div class="ig-fig"><b>${esc(x.value || x.label)}</b>
+  <span>${esc(x.value ? x.label : "")}</span>${x.detail ? `<small>${esc(x.detail)}</small>` : ""}</div>`).join("")}</div>`;
+
+function igChart(items) {
+  const values = items.map((x) => Number(x.value)), top = Math.max(...values, 0) || 1, best = values.indexOf(Math.max(...values));
+  return `<div class="ig-bars" role="list">${items.map((x, i) => {
+    const h = Math.max(4, Math.round((Math.max(values[i], 0) / top) * 100));
+    return `<div class="ig-bar${i === best ? " top" : ""}" role="listitem"><b>${esc(x.value)}</b>
+      <div class="ig-col"><i style="--h:${h}%"></i></div><span>${esc(x.label)}</span></div>`;
+  }).join("")}</div>`;
 }
 
-// The same words as the picture, for screen readers and in case it cannot be drawn.
-const panelList = (p) => `<ul>${p.items.map((x) => `<li><b>${esc(x.label)}</b> ${esc([x.value, x.detail].filter(Boolean).join(": "))}</li>`).join("")}</ul>`;
+const igTimeline = (items) => `<ol class="ig-steps" style="--n:${items.length}">${items.map((x) => `<li><b>${esc(x.label)}</b>
+  <span>${esc(x.detail || x.value)}</span></li>`).join("")}</ol>`;
+
+const igPeople = (items) => `<ul class="ig-people">${items.map((x, i) => `<li class="ig-c${i % 5}"><span class="ig-avatar" aria-hidden="true">${esc([...x.label.trim()][0] || "?")}</span>
+  <div><b>${esc(x.label)}</b><span>${esc(x.detail || x.value)}</span></div></li>`).join("")}</ul>`;
+
+const igOptions = (items) => `<ul class="ig-options">${items.map((x, i) => `<li class="ig-c${i % 5}"><span class="ig-letter" aria-hidden="true">${String.fromCharCode(65 + i)}</span>
+  <div><b>${esc(x.label)}</b><span>${esc(x.detail || x.value)}</span></div></li>`).join("")}</ul>`;
+
+const IG_BODY = { figures: igFigures, chart: igChart, timeline: igTimeline, stakeholders: igPeople, options: igOptions };
 
 async function infographic(box, m) {
-  box.innerHTML = `<div class="ig"><p class="ig-title">${esc(m.title)}</p><p class="ig-takeaway">${esc(m.takeaway)}</p>
-    ${m.panels.map((p) => `<section class="ig-panel"><div class="case-head"><h3>${esc(p.title)}</h3>
-      <button class="btn ghost small no-print" hidden>Save image</button></div>
-      <div class="ig-art" aria-hidden="true"></div><div class="ig-text">${panelList(p)}</div></section>`).join("")}</div>`;
-  const lib = await loadInfographicLibrary();
-  $$(".ig-panel", box).forEach((section, i) => {
-    const panel = m.panels[i], chart = panel.type === "chart", art = $(".ig-art", section);
-    if (chart) art.style.maxWidth = "760px";
-    try {
-      // Data is passed as an object, never as the library's text syntax, and without icons or images.
-      const drawing = new lib.Infographic({ container: art, width: "100%" });
-      drawing.render({ ...(chart ? { template: "chart-bar-plain-text" } : CARD), themeConfig: { base: { text: { "font-family": IG_FONT } }, item: { desc: { "font-size": 13 } } },
-        data: { items: panel.items.map((x) => chart ? { label: x.label, value: Number(x.value) }
-          : panel.type === "figures" ? { label: x.value, desc: [x.label, x.detail].filter(Boolean).join(". ") }  // the number heads its card
-          : { label: x.label, desc: x.detail }) } });
-      if (!art.querySelector("svg")) return;
-      $(".ig-text", section).classList.add("sr-only");
-      const button = $("button", section);
-      button.hidden = false;
-      button.onclick = async () => {
-        try {
-          const a = document.createElement("a");
-          a.href = await drawing.toDataURL({ type: "png", dpr: 3 });
-          a.download = `${panel.title.replace(/[^\p{L}\p{N}]+/gu, "-") || "infographic"}.png`;
-          a.click();
-        } catch { toast("The image could not be made. Use Print instead.", true); }
-      };
-    } catch (e) { console.error(e); art.remove(); }  // the list stays
-  });
+  box.innerHTML = `<article class="ig">
+    <header class="ig-head"><span class="ig-kicker">Case at a glance</span><h2 class="ig-title">${esc(m.title)}</h2></header>
+    <div class="ig-grid">${m.panels.map((p, i) => `<section class="ig-panel ig-p-${esc(p.type)} ig-c${i % 5}">
+      <h3><span class="ig-no" aria-hidden="true">${i + 1}</span>${igIcon(p.type)}<span>${esc(p.title)}</span></h3>
+      ${(IG_BODY[p.type] || igFigures)(p.items)}</section>`).join("")}</div>
+    <footer class="ig-foot"><span class="ig-kicker">The decision</span><p>${esc(m.takeaway)}</p></footer>
+    <p class="ig-actions no-print"><button class="btn ghost small" type="button">Print or save as PDF</button></p></article>`;
+  $(".ig-actions button", box).onclick = () => window.print();
 }
 
 /* ------------------------------------------------------------------ the Study materials page */

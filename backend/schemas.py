@@ -121,3 +121,10 @@ INFOGRAPHIC_SCHEMA = obj({
         "type": S, "title": S, "items": {"type": "array", "items": obj({"label": S, "value": S, "detail": S})},
     })},
 })
+
+# Case ideas suggested from the latest news about a topic (ai.suggest_case_ideas).
+IDEAS_SCHEMA = obj({
+    "ideas": {"type": "array", "items": obj({
+        "title": S, "protagonist": S, "dilemma": S, "why": S, "concepts": SL, "industry": S,
+        "lead": I, "also": {"type": "array", "items": I}})},
+})

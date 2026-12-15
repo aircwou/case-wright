@@ -1,0 +1,117 @@
+/* Casewright teacher flows: sign in and register, Home, the new-case wizard, My cases, Case ideas, Inbox and Settings.
+   Page-level layout only; buttons, cards, fields and status badges come from components.css. Tokens only: no raw colours. */
+
+/* ------------------------------------------------------------------ shared bits */
+.hero-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+.plain-list { list-style: none; margin: 0; padding: 0; }
+.plain-list > li { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-3) 0; border-bottom: 1px solid var(--border); }
+.plain-list > li:last-child { border-bottom: 0; }
+.plain-list > li > div { min-width: 0; overflow-wrap: anywhere; }
+.plain-list a { color: var(--text); text-decoration: none; }
+.plain-list a:hover { color: var(--brand-strong); text-decoration: underline; }
+.plain-list .btn { flex: none; }
+.save-ok { display: inline-flex; align-items: center; gap: var(--sp-2); margin: 0; color: var(--success-fg); font-size: var(--fs-small); font-weight: 600; }
+.save-ok:empty { display: none; }
+.save-ok .icon { color: var(--success); }
+fieldset.plain { margin: 0 0 var(--sp-3); padding: 0; border: 0; min-width: 0; }
+.menu-item.danger { color: var(--danger); }
+
+/* A labelled meter: the number is always written, the bar only helps. */
+.meter-wrap { display: flex; align-items: center; gap: var(--sp-3); margin: var(--sp-1) 0; font-size: var(--fs-small); }
+.meter-text { white-space: nowrap; color: var(--text-muted); }
+.meter-text b { color: var(--text); }
+.meter { position: relative; flex: 0 1 120px; height: 8px; min-width: 60px; overflow: hidden; border-radius: var(--r-pill); background: var(--surface-2); border: 1px solid var(--border-strong); }
+.meter-fill { position: absolute; inset: 0 auto 0 0; background: var(--text-muted); border-radius: var(--r-pill); }
+.meter-fill.hi { background: var(--success); }
+
+/* ------------------------------------------------------------------ sign in and register */
+main:has(> .landing) { max-width: none; padding: 0; }
+.auth { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-6); align-items: stretch; max-width: 1040px; min-height: calc(100vh - 140px); margin: 0 auto; padding: var(--sp-5) 0; }
+.auth-brand { display: flex; flex-direction: column; justify-content: center; gap: var(--sp-5); padding: var(--sp-7) var(--sp-6); border-radius: var(--r-lg); background: var(--surface-nav); color: var(--on-nav); }
+.auth-brand .brand { color: var(--on-nav); }
+.auth-title { margin: 0; font: 600 var(--fs-h2)/var(--lh-h2) var(--font-sans); letter-spacing: -.01em; text-wrap: balance; }
+.auth-points { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-4); }
+.auth-points li { display: flex; gap: var(--sp-3); align-items: flex-start; color: var(--on-nav); line-height: var(--lh-small); }
+.auth-points .icon { margin-top: 2px; color: var(--on-nav-muted); }
+.auth-form { align-self: center; margin: 0; padding: var(--sp-6); }
+.auth-form h1 { margin: 0 0 var(--sp-4); font-size: var(--fs-h2); line-height: var(--lh-h2); }
+.auth-note { margin: var(--sp-4) 0 0; }
+.auth-mini { display: none; margin-bottom: var(--sp-4); }
+.pw { position: relative; }
+.pw input { padding-right: calc(var(--target) + var(--sp-1)); }
+.pw-toggle { position: absolute; top: 0; right: 0; display: grid; place-items: center; width: var(--target); height: var(--target); padding: 0; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-muted); }
+.pw-toggle:hover { color: var(--text); }
+.pw-toggle:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
+.callout[hidden] { display: none; }
+@media (max-width: 1023px) {
+  .auth { grid-template-columns: minmax(0, 1fr); min-height: 0; padding: var(--sp-3) 0; gap: var(--sp-4); }
+  .auth-brand { display: none; }
+  .auth-mini { display: inline-flex; }
+  .auth-form { width: 100%; padding: var(--sp-5) var(--sp-4); align-self: start; }
+}
+
+/* ------------------------------------------------------------------ Home */
+.home-sec { margin-bottom: var(--sp-5); }
+.home-sec > h2 { margin-bottom: var(--sp-3); font-size: var(--fs-h3); line-height: var(--lh-h3); }
+.cont-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: var(--sp-4); }
+.cont { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-3); margin: 0; }
+.cont .progress { width: 100%; }
+.cont p { margin: 0; }
+.cont-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--sp-2) var(--sp-3); width: 100%; }
+.cont-title { min-width: 0; overflow-wrap: anywhere; color: var(--text); font-weight: 600; text-decoration: none; }
+.cont-title:hover { color: var(--brand-strong); text-decoration: underline; }
+.home-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); align-items: start; margin-bottom: var(--sp-4); }
+.home-grid > .card { margin: 0; }
+.checklist-items { list-style: none; margin: 0; padding: 0; }
+.checklist-items li { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) 0; border-top: 1px solid var(--border); }
+.checklist-items li > div { flex: 1; min-width: 0; }
+.checklist-items .icon { width: 24px; height: 24px; color: var(--text-subtle); }
+.checklist-items li.done .icon { color: var(--success); }
+.checklist-items li.done b { color: var(--text-muted); text-decoration: line-through; }
+@media (max-width: 1023px) { .home-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 639px) { .checklist-items li { flex-wrap: wrap; } .checklist-items li > div { flex: 1 1 12rem; } .plain-list > li { flex-wrap: wrap; } .case-head > a { display: inline-flex; align-items: center; min-height: var(--target); } }
+
+/* ------------------------------------------------------------------ My cases */
+.filters { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: flex-start; }
+.filters .field { margin: 0; min-width: 160px; }
+.filters .field.grow { flex: 1 1 260px; }
+.filters + p { margin: var(--sp-3) 0 var(--sp-2); }
+.row-menu { position: relative; z-index: 1; flex: none; }
+.row-menu-pop { position: absolute; z-index: var(--z-dropdown); top: 100%; right: 0; min-width: 200px; padding: var(--sp-1) 0; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); box-shadow: var(--shadow-2); }
+.row-menu-pop[hidden] { display: none; }
+.case-item .pill { position: relative; z-index: 1; pointer-events: none; }
+
+/* ------------------------------------------------------------------ New case wizard */
+.src-pick { margin: 0 0 var(--sp-4); padding: 0; border: 0; min-width: 0; }
+.src-pick legend { padding: 0; margin-bottom: var(--sp-2); font-weight: 600; font-size: var(--fs-small); }
+.src-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-3); }
+.src-card { position: relative; display: block; margin: 0; cursor: pointer; font-weight: 400; }
+.src-card input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.src-body { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); height: 100%; padding: var(--sp-4); border: 1px solid var(--border-strong); border-radius: var(--r-lg); background: var(--surface-1); transition: border-color var(--dur-base) var(--ease-out), background-color var(--dur-base) var(--ease-out); }
+.src-body .icon { color: var(--text-muted); margin-bottom: var(--sp-1); }
+.src-card:hover .src-body { border-color: var(--brand); }
+.src-card:has(input:checked) .src-body { border-color: var(--brand); background: var(--brand-soft); box-shadow: 0 0 0 1px var(--brand); }
+.src-card:has(input:checked) .src-body .icon { color: var(--brand-strong); }
+.src-card:has(input:focus-visible) .src-body { outline: 3px solid var(--focus); outline-offset: 2px; }
+.fname { margin-top: var(--sp-2); font-weight: 600; }
+.mic-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-4); }
+.mic-row p { margin: 0; }
+.steps li { display: flex; }
+details.more { margin-bottom: var(--sp-4); }
+@media (max-width: 1023px) { .src-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 479px) { .src-cards { grid-template-columns: minmax(0, 1fr); } }
+
+/* ------------------------------------------------------------------ Case ideas, Inbox */
+.event .meter-wrap { margin-top: var(--sp-1); }
+.event p { margin: var(--sp-2) 0 0; }
+.inbox-list { list-style: none; margin: 0; padding: 0; }
+.inbox-item { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-4) var(--sp-2); border-bottom: 1px solid var(--border); }
+.inbox-item:last-child { border-bottom: 0; }
+.inbox-item.unread { box-shadow: inset 3px 0 0 var(--brand); background: var(--surface-0); }
+.inbox-item > div { min-width: 0; overflow-wrap: anywhere; }
+.inbox-subject { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+.inbox-body { margin: var(--sp-2) 0 0; white-space: pre-wrap; }
+@media (max-width: 639px) { .inbox-item { flex-wrap: wrap; } }
+
+/* ------------------------------------------------------------------ keep fixed bars from covering what has focus */
+:target, :focus { scroll-margin-top: calc(var(--appbar-h, 0px) + var(--sp-4)); scroll-margin-bottom: calc(var(--bottombar-h, 0px) + var(--safe-bottom) + var(--sp-4)); }

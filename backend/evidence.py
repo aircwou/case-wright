@@ -83,17 +83,6 @@ def brief(reg: list[dict], limit: int = 120) -> str:
     return "\n".join(lines)
 
 
-def case_classification(pkg: dict) -> str:
-    """real | hypothetical | blended | disguised: how the case relates to real events."""
-    if pkg.get("demo"):
-        return "hypothetical"
-    if (pkg.get("blueprint") or {}).get("organisation", {}).get("disguised"):
-        return "disguised"
-    if (pkg.get("quality") or {}).get("illustrative_elements"):
-        return "blended"
-    return "real"
-
-
 # --------------------------------------------------------------------------- numeric consistency
 
 _NUM = re.compile(r"(?<![A-Za-z])(\d{1,3}(?:[,\s]\d{3})+|\d+(?:\.\d+)?)")
@@ -109,13 +98,6 @@ def numbers_in(text: str) -> set[str]:
         if len(n.replace(".", "")) >= 2:
             out.add(n)
     return out
-
-
-def case_numbers(case: dict, pkg: dict, include_teaching_note: bool = False) -> set[str]:
-    """Every number that appears anywhere in the approved case material."""
-    import json
-    parts = {k: v for k, v in (pkg or {}).items() if k != "teaching_note" or include_teaching_note}
-    return numbers_in(json.dumps(parts, ensure_ascii=False)) | numbers_in(case.get("source_text") or "")
 
 
 def ngrams(text: str, n: int = 8) -> set[tuple]:

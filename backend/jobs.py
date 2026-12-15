@@ -162,8 +162,8 @@ def _write(case_id: str, case: dict) -> None:
         for kind in wanted:
             _enqueue(f"{case_id}/{kind}")
         try:  # a game plan for the class, drafted in the background; never fails the case
-            from .routes import arena as arena_routes
-            arena_routes.auto_draft(case_id)
+            from . import arena_session
+            arena_session.auto_draft(case_id)
         except Exception:
             log.error("Could not draft a Case Arena game for %s: %s", case_id, traceback.format_exc())
     except _Gone:
@@ -319,8 +319,8 @@ def resume_interrupted() -> None:
             _later(c["id"], min(delay, MAX_WAIT))
         else:
             _enqueue(c["id"])
-    from .routes import arena as arena_routes   # games being drafted and answers waiting to be scored
+    from . import arena_session   # games being drafted and answers waiting to be scored
     for g in db.q("SELECT id FROM arena_sessions WHERE status='generating'"):
-        submit_task(arena_routes.blueprint_job, g["id"], None)
+        submit_task(arena_session.blueprint_job, g["id"], None)
     for sc in db.q("SELECT id FROM arena_scores WHERE status='pending'"):
-        submit_eval(arena_routes.evaluate_job, sc["id"])
+        submit_eval(arena_session.evaluate_job, sc["id"])

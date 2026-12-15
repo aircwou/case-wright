@@ -7,7 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import config, crypto, db, fetch, ingest, jobs, limits, llm, monitor, security
+from . import arena_session, config, crypto, db, fetch, ingest, jobs, limits, llm, monitor, security
 from .routes import accounts, admin, arena, cases, cron, watch
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -48,6 +48,11 @@ async def _fetch_err(_, e):
 @app.exception_handler(llm.AIError)
 async def _ai_err(_, e):
     return JSONResponse({"detail": str(e)}, status_code=502)
+
+
+@app.exception_handler(arena_session.Unavailable)
+async def _arena_unavailable(_, e):
+    return JSONResponse({"detail": str(e)}, status_code=503)
 
 
 @app.exception_handler(crypto.SecretError)

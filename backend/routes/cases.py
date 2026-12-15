@@ -4,8 +4,8 @@ import secrets
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 
-from .. import ai, auth, config, db, demo, evidence, export, ingest, jobs, limits, llm, materials, research, security, settings
-from . import arena as arena_routes
+from .. import ai, arena_session, auth, config, db, demo, evidence, export, ingest, jobs, limits, llm, materials, research, security, settings
+from .access import own_case as _own_case
 
 router = APIRouter()
 
@@ -73,13 +73,6 @@ def create_case(body: limits.CaseIn, user=Depends(auth.current_user)):
                       (cid, kind, "pending", t, t))
     jobs.submit(cid)
     return {"id": cid}
-
-
-def _own_case(cid: str, user: dict) -> dict:
-    c = db.q1("SELECT * FROM cases WHERE id=? AND user_id=?", (cid, user["id"]))
-    if not c:
-        raise HTTPException(404, "Case not found.")
-    return c
 
 
 def _case_out(c: dict, full=True) -> dict:
@@ -205,7 +198,7 @@ def retry(cid: str, user=Depends(auth.current_user)):
 def delete_case(cid: str, user=Depends(auth.current_user)):
     _own_case(cid, user)
     with db.tx() as t:
-        arena_routes.purge_case(t, cid)   # the class games made from this case, with their students' answers
+        arena_session.purge_case(t, cid)   # the class games made from this case, with their students' answers
         t.execute("DELETE FROM case_versions WHERE case_id=?", (cid,))
         t.execute("DELETE FROM case_stages WHERE case_id=?", (cid,))
         t.execute("DELETE FROM case_materials WHERE case_id=?", (cid,))

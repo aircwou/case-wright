@@ -36,8 +36,8 @@ def test_game_is_drafted_with_every_new_case(app_client):
     assert st["play_mode"] == "individual" and st["max_players"] == 100 and st["teams"] == 100
     assert not st["roles_rotation"] and h["status"] == "setup"
     # drafting a game never runs twice for the same case
-    from backend.routes import arena as arena_api
-    assert arena_api.auto_draft(cid) is None
+    from backend import arena_session
+    assert arena_session.auto_draft(cid) is None
     # it is listed in the portal, waiting for review
     mine = c.get("/api/arena/sessions").json()
     assert any(g["id"] == h["id"] and g["status"] == "setup" and g["auto"] for g in mine)

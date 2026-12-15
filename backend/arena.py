@@ -1,6 +1,6 @@
 """Case Arena: a live, team-based classroom competition generated from a finished case.
 
-This module holds the game model and the pure logic; `arena_api.py` holds the routes.
+This module holds the game model and the pure logic; `arena_session.py` holds a game's state and jobs, and `routes/arena.py` holds the HTTP routes.
 
 Design rules (from the specification):
   * Case-first: every round is written from the case's dilemma, facts, stakeholders and options. The evidence
@@ -20,7 +20,6 @@ import hashlib
 import hmac
 import json
 import logging
-import random
 import re
 import threading
 import time
@@ -308,11 +307,6 @@ def student_material(pkg: dict) -> dict:
 def _objectives(pkg: dict) -> list[str]:
     tn = pkg.get("teaching_note") or {}
     return list(tn.get("learning_objectives") or (pkg.get("blueprint") or {}).get("learning_objectives") or [])
-
-
-def case_options(pkg: dict) -> list[dict]:
-    return [{"name": o.get("name", ""), "description": o.get("description", "")}
-            for o in (pkg.get("blueprint") or {}).get("options") or [] if o.get("name")]
 
 
 def _tn_grams(pkg: dict) -> set:
@@ -1105,9 +1099,3 @@ def team_roles(members: list[dict], round_idx: int) -> list[dict]:
 
 def pick_identity(taken: set[str], idx: int) -> tuple[str, str]:
     return EMBLEMS[idx % len(EMBLEMS)], COLORS[idx % len(COLORS)]
-
-
-def shuffle_seed(sid: str, n: int) -> list[int]:
-    order = list(range(n))
-    random.Random(sid).shuffle(order)
-    return order

@@ -97,6 +97,12 @@ def index():
     return FileResponse(FRONTEND / "index.html")
 
 
+@app.get("/welcome")
+def welcome():
+    """The public landing page: no sign-in, no API calls."""
+    return FileResponse(FRONTEND / "landing.html")
+
+
 @app.get("/health")
 async def health():  # async on purpose: it must answer even when every worker thread is busy
     return {"ok": True}

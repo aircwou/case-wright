@@ -58,6 +58,18 @@ window.HELP = [
     <h2>Before you teach</h2>
     <p>Open the <b>Quality check</b> tab. It lists anything that needs attention and <b>every illustrative (invented) detail</b>, such as a made-up quote or a filled-in figure. The <b>Source</b> tab shows each figure with the exact words it came from. Please read the full case yourself before using it in class.</p>` },
 
+  { id: "arena", title: "Case Arena (live class game)", html: `
+    <h2>A game for every case, for up to 100 students</h2>
+    <p>When a case is written, Casewright drafts a game plan for it in the background (your administrator can switch this off; you can always design one from a case). Find it under <a href="#/arena">Case Arena</a>, marked <i>Ready for you to review</i>. Choose <b>Individual</b> play (each student types their own name on their phone) or <b>Teams</b>, and the class size (up to 100).</p>
+    <ol><li>Click <b>Review and open</b> (or, on a case, <b>🏆 Case Arena game</b> → <b>✨ Design the game</b> for another game).</li>
+      <li>Edit rounds, timers and rubrics. Approve every plot twist and market shock, then click <b>Approve and open lobby →</b>.</li>
+      <li>Show <b>📺 Open projector view</b>. Students scan the QR code or type the code on their phones; no account needed.</li>
+      <li>For each round: <b>Start</b>, <b>Release</b>, <b>Lock submissions</b>, check scores, then <b>Reveal</b>.</li>
+      <li><b>🏁 End game</b> shows awards and a debrief. Download the Results or Audit CSV.</li></ol>
+    <p><b>Scoring:</b> quality (rubric out of 100), speed (up to 5, only for complete answers that pass the quality threshold) and bonus are kept separate. Click <b>Review</b> to change any score; a reason is required and every change is logged.</p>
+    <p><b>Rankings:</b> click <b>🏅 Rankings</b> in the game, or <b>Rankings</b> on the Case Arena page, to see every student ranked with their score in each round. Search, print or download CSV. Rankings stay after the game ends.</p>
+    <p>The projector never shows drafts. In team play it shows team names only; in individual play the student's own name is their player name, and students are told this when they join. If a phone goes offline, its answer is kept and sent when it reconnects.</p>` },
+
   { id: "share", title: "Share, download and print", html: `
     <h2>Share with students</h2>
     <ol><li>Click <b>Share with students</b>.</li><li>Tick <b>Turn on the student link</b> and click <b>Save</b>.</li><li>Click <b>Copy link</b> and paste it into your LMS, email or messaging group.</li></ol>

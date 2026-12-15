@@ -17,6 +17,7 @@ Built for faculty with little experience of AI: three steps, big buttons, plain 
 * Review and edit in place, or "Improve with AI" with a plain-language instruction; full version history with restore
 * Share a student link (no login; teaching note hidden), download Word files, print or save as PDF
 * Optional learning materials from any case: study cards (can be shared with students), role-play and classroom activities
+* **Case Arena**: a live class game made from any case, for up to 100 students playing on their phones (no account), with a projector view, AI scoring against a published rubric, instructor override, rankings and a debrief
 
 **Method 2: Case-Worthy Event Monitor**
 * Watchlists of industries, keywords/companies, regions and extra RSS feeds

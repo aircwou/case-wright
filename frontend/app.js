@@ -115,6 +115,10 @@ const hero = (title, { before = "", sub = "", after = "" } = {}) =>
 const routes = [
   [/^#\/login$/, viewLogin, true], [/^#\/register(?:\/([^/]+))?$/, viewRegister, true], [/^#\/s\/([^/]+)(?:\/(\w+))?$/, viewShared, true],
   [/^#\/privacy$/, viewPrivacy, true],
+  // Case Arena: students and the classroom projector have no account, so these are public.
+  [/^#\/arena\/(\w+)\/screen\?k=(\w+)$/, (id, k) => Arena.viewScreen(id, k), true], [/^#\/play(?:\/(\w*))?$/, (code) => Arena.viewPlay(code), true],
+  [/^#\/arena$/, () => Arena.viewGames()], [/^#\/arena\/(\w+)\/rankings$/, (id) => Arena.viewRankings(id)],
+  [/^#\/case\/(\w+)\/arena$/, (id) => Arena.viewSetup(id)], [/^#\/arena\/(\w+)$/, (id) => Arena.viewHost(id)],
   [/^#\/?$/, viewHome], [/^#\/new$/, viewNew], [/^#\/cases$/, viewCases], [/^#\/case\/(\w+)(?:\/(\w+))?$/, viewCase],
   [/^#\/materials(?:\/([\w]+))?$/, (id) => viewMaterials(id)], [/^#\/monitor$/, viewMonitor], [/^#\/inbox$/, viewInbox], [/^#\/settings$/, viewSettings],
   [/^#\/help(?:\/([\w-]+))?$/, viewHelp],
@@ -166,8 +170,9 @@ async function router() {
     if (locked && !isPublic && fn !== viewSettings) { location.hash = "#/settings"; return; }
     $("#topbar").classList.toggle("locked", locked);
     $("#adminLink").hidden = state.me?.role !== "admin";
-    $("#topbar").hidden = !state.me || h.startsWith("#/s/");
-    $("#demoBanner").hidden = !state.status.demo_mode || !state.me || h.startsWith("#/s/");
+    const bare = h.startsWith("#/s/") || h.startsWith("#/play") || /^#\/arena\/\w+\/screen/.test(h); // student and projector pages
+    $("#topbar").hidden = !state.me || bare;
+    $("#demoBanner").hidden = !state.status.demo_mode || !state.me || bare;
     if (state.me) { $("#username").textContent = state.me.name; updateUnread(); }
     const at = h.startsWith("#/case/") ? "#/cases" : h; // a single case belongs to My cases
     $$("#nav a").forEach((a) => a.classList.toggle("active", at.startsWith(a.getAttribute("href")) && (a.getAttribute("href") !== "#/" || h === "#/" || h === "")));
@@ -605,6 +610,7 @@ function drawCase(c, tab = "case") {
         <button class="btn ghost small" id="share">Share with students</button>
         <button class="btn ghost small" id="dl">Download</button>
         <button class="btn ghost small" id="more">History</button>
+        <a class="btn ghost small" href="#/case/${c.id}/arena">🏆 Case Arena game</a>
       </div>
     </header>
     <div id="editbar" class="card editbar no-print" hidden>

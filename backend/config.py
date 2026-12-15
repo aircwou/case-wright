@@ -40,6 +40,15 @@ SCAN_HOURS = float(os.getenv("CASEWRIGHT_SCAN_HOURS", "6"))
 UPLOAD_DIR = Path(os.getenv("CASEWRIGHT_UPLOADS", str(ROOT / "data" / "uploads")))
 MAX_UPLOAD_MB = int(os.getenv("CASEWRIGHT_MAX_UPLOAD_MB", "25"))
 
+# Case Arena: live class games made from a finished case (see backend/arena.py).
+ARENA_SESSION_HOURS = float(os.getenv("CASEWRIGHT_ARENA_SESSION_HOURS", "6"))   # a game stays joinable this long once opened
+ARENA_MAX_PLAYERS = int(os.getenv("CASEWRIGHT_ARENA_MAX_PLAYERS", "100"))       # students in one game
+ARENA_MAX_TEAMS = int(os.getenv("CASEWRIGHT_ARENA_MAX_TEAMS", "100"))           # teams (or solo players) in one game
+ARENA_AUTO_DRAFT = os.getenv("CASEWRIGHT_ARENA_AUTO_DRAFT", "1") != "0"         # draft a game plan for every new case
+ARENA_EVAL_WORKERS = int(os.getenv("CASEWRIGHT_ARENA_EVAL_WORKERS", "8"))       # answers scored at the same time
+ARENA_MAX_EVALS_PER_GAME = int(os.getenv("CASEWRIGHT_ARENA_MAX_EVALS_PER_GAME", "2000"))  # AI scorings (and re-scorings) per game
+ARENA_MAX_ANSWERS_PER_ROUND = int(os.getenv("CASEWRIGHT_ARENA_MAX_ANSWERS_PER_ROUND", "6"))  # official answers per team per round
+
 
 class ConfigError(RuntimeError):
     """The deployment settings are unsafe or unusable; the app must not start."""

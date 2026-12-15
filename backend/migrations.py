@@ -224,7 +224,122 @@ SHARE_INFOGRAPHIC = """
 ALTER TABLE cases ADD COLUMN share_infographic INTEGER NOT NULL DEFAULT 0
 """
 
-MIGRATIONS = [(1, "baseline", BASELINE), (2, "foundation", FOUNDATION), (3, "materials", MATERIALS), (4, "share_infographic", SHARE_INFOGRAPHIC)]
+# 5: Case Arena, live class games made from a finished case. Students have no account: a team (or, in
+# individual play, a single student) holds a token that is stored hashed.
+ARENA = """
+CREATE TABLE arena_presets (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  config_json TEXT NOT NULL,
+  created_at {float} NOT NULL
+);
+CREATE TABLE arena_sessions (
+  id TEXT PRIMARY KEY,
+  case_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  code TEXT NOT NULL UNIQUE,
+  title TEXT NOT NULL,
+  status TEXT NOT NULL,                  -- generating | setup | failed | lobby | live | ended
+  blueprint_json TEXT NOT NULL,          -- rounds, rubrics (+version), approved twists, settings
+  round_idx INTEGER NOT NULL DEFAULT -1,
+  round_state TEXT NOT NULL DEFAULT 'idle', -- idle | open | paused | locked | revealed
+  round_started_at {float},
+  deadline_at {float},
+  paused_remaining {float},
+  twist_released INTEGER NOT NULL DEFAULT 0,
+  leaderboard_hidden INTEGER NOT NULL DEFAULT 0,
+  state_json TEXT NOT NULL DEFAULT '{}', -- live state: phase, revealed rounds, votes open, spotlight, debrief
+  rev INTEGER NOT NULL DEFAULT 1,        -- bumped on every change; clients refresh when it moves
+  expires_at {float} NOT NULL,
+  created_at {float} NOT NULL,
+  updated_at {float} NOT NULL
+);
+CREATE TABLE arena_teams (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  emblem TEXT NOT NULL DEFAULT '',
+  color TEXT NOT NULL DEFAULT '',
+  motto TEXT NOT NULL DEFAULT '',
+  token_hash TEXT NOT NULL,
+  roles_json TEXT NOT NULL DEFAULT '{}',
+  powerups_json TEXT NOT NULL DEFAULT '{}',
+  mission_json TEXT,
+  disqualified INTEGER NOT NULL DEFAULT 0,
+  created_at {float} NOT NULL,
+  UNIQUE (session_id, name)
+);
+CREATE TABLE arena_members (
+  id TEXT PRIMARY KEY,
+  team_id TEXT NOT NULL,
+  display_name TEXT NOT NULL DEFAULT '',
+  joined_at {float} NOT NULL
+);
+CREATE TABLE arena_submissions (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  team_id TEXT NOT NULL,
+  round_idx INTEGER NOT NULL,
+  kind TEXT NOT NULL,                    -- draft | official | reply
+  revision INTEGER NOT NULL,             -- 0 (or -1 for a reply draft) for drafts; 1, 2… for answers
+  content_json TEXT NOT NULL,
+  client_key TEXT,
+  server_ts {float} NOT NULL,
+  complete INTEGER NOT NULL DEFAULT 0,
+  hidden INTEGER NOT NULL DEFAULT 0,
+  excerpt_approved INTEGER NOT NULL DEFAULT 0,
+  UNIQUE (team_id, round_idx, kind, revision),
+  UNIQUE (session_id, client_key)
+);
+CREATE TABLE arena_scores (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  submission_id TEXT,
+  team_id TEXT NOT NULL,
+  round_idx INTEGER NOT NULL,
+  source TEXT NOT NULL,                  -- ai | auto | instructor | bonus | penalty
+  status TEXT NOT NULL DEFAULT 'ready',  -- pending | ready | failed
+  rubric_version INTEGER,
+  criteria_json TEXT,
+  quality {float} NOT NULL DEFAULT 0,
+  speed_bonus {float} NOT NULL DEFAULT 0,
+  bonus {float} NOT NULL DEFAULT 0,
+  rationale_json TEXT,
+  confidence TEXT,
+  flags_json TEXT,
+  approved INTEGER NOT NULL DEFAULT 0,
+  comment TEXT NOT NULL DEFAULT '',
+  created_at {float} NOT NULL
+);
+CREATE TABLE arena_votes (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  round_idx INTEGER NOT NULL,
+  voter TEXT NOT NULL,                   -- team id
+  kind TEXT NOT NULL,                    -- decision2 | audience
+  target TEXT NOT NULL,
+  created_at {float} NOT NULL,
+  UNIQUE (session_id, round_idx, voter, kind)
+);
+CREATE TABLE arena_events (
+  id {pk},
+  session_id TEXT NOT NULL,
+  ts {float} NOT NULL,
+  type TEXT NOT NULL,
+  payload_json TEXT
+);
+CREATE INDEX idx_arena_sessions_user ON arena_sessions (user_id, created_at);
+CREATE INDEX idx_arena_sessions_case ON arena_sessions (case_id);
+CREATE INDEX idx_arena_teams_session ON arena_teams (session_id);
+CREATE INDEX idx_arena_members_team ON arena_members (team_id);
+CREATE INDEX idx_arena_subs_session ON arena_submissions (session_id, round_idx);
+CREATE INDEX idx_arena_scores_session ON arena_scores (session_id, round_idx);
+CREATE INDEX idx_arena_scores_sub ON arena_scores (submission_id);
+CREATE INDEX idx_arena_events_session ON arena_events (session_id, id)
+"""
+
+MIGRATIONS = [(1, "baseline", BASELINE), (2, "foundation", FOUNDATION), (3, "materials", MATERIALS), (4, "share_infographic", SHARE_INFOGRAPHIC), (5, "arena", ARENA)]
 
 
 def statements(script: str, dialect: str) -> list[str]:

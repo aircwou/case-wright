@@ -554,6 +554,8 @@ const LIMITS = {
   limit_refines_global_day: "Refinements, everyone together",
   limit_materials_per_user_day: "Learning materials per person",
   limit_materials_global_day: "Learning materials, everyone together",
+  limit_arena_per_user_day: "Case Arena games per person",
+  limit_arena_global_day: "Case Arena games, everyone together",
   limit_scans_per_user_day: "News scans per person",
   limit_scans_global_day: "News scans, everyone together",
   limit_source_reads_per_user_day: "Source reads per person",

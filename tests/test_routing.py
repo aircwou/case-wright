@@ -98,7 +98,7 @@ def test_every_stage_names_a_known_job(monkeypatch):
             stage()
     assert jobs == ["reading", "planning", "drafting", "exhibits", "drafting", "checking",
                     "planning", "drafting", "exhibits", "drafting", "visual"]
-    assert set(jobs) == set(settings.JOBS)
+    assert set(jobs) == set(settings.JOBS) - {"arena"}  # Case Arena has its own job, tested in test_arena.py
 
 
 def test_limit_moves_on_then_makes_the_case_wait(calls):

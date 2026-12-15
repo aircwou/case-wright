@@ -215,3 +215,117 @@ def ideas(topic: str, items: list[dict]) -> list[dict]:
              "why": "Students weigh the trade-offs the story raises. Add an AI provider for ideas written from the news.",
              "concepts": ["Strategy", "Decision-making"], "industry": "General", "lead": i, "also": []}
             for i, it in enumerate(items[:3])]
+
+
+def arena_content(case: dict, pkg: dict, reg: list[dict]) -> dict:
+    """Case Arena content built deterministically from the package (no AI call, teaching note not used for
+    anything students see). Same shape as arena.BLUEPRINT_SCHEMA."""
+    bp, ex, a = pkg.get("blueprint") or {}, pkg.get("exhibits") or {}, pkg.get("analysis") or {}
+    prot = (bp.get("protagonist") or {}).get("name") or "the protagonist"
+    org = (bp.get("organisation") or {}).get("name") or "the company"
+    opts = [o for o in bp.get("options") or [] if o.get("name")]
+    stakes = [s for s in ex.get("stakeholders") or [] if s.get("name")]
+    by_kind = lambda k: [e["id"] for e in reg if e["kind"] == k]  # noqa: E731
+    facts, figs, texts = by_kind("fact"), by_kind("figure"), by_kind("case_text")
+    ev = (facts + figs)[:4]
+    dq = bp.get("decision_question") or "What should the company do?"
+    rt = lambda mode, title, instr, evid, clue: {  # noqa: E731
+        "mode": mode, "title": title, "purpose": "", "instructions": instr, "evidence": evid, "clue": clue,
+        "prep": "Project the case poster while teams work."}
+    fig_clue = f"Look closely at {figs[0]}." if figs else "Compare the figures in the exhibits."
+    round_texts = [
+        rt("first_mover", "First Diagnosis", f"You are {prot}'s advisory team. In one sharp diagnosis, name the root "
+           "cause behind the situation at " + org + ", separate it from the symptoms, and give an initial recommendation.",
+           ev, fig_clue),
+        rt("boardroom", "Boardroom Battle", f"You are the leadership team. {dq} Choose one option or formulate your "
+           "own, and defend it with evidence, assumptions, benefits and trade-offs.", ev + texts[-1:], fig_clue),
+        rt("plot_twist", "Plot Twist", "Something has just changed. Revisit the decision you committed to: what do you "
+           "change, what do you keep, and why?", ev[:2], "Which assumption in your decision does the twist hit?"),
+        rt("make_it_work", "Make It Work!", "Turn your recommendation into a plan the organisation could start on "
+           "Monday: actions in sequence, owners, resources, timeline, KPIs, dependencies and contingencies.", ev,
+           "Which capability does the organisation already have?"),
+        rt("pitch", "60-Second Boardroom Pitch", f"Pitch your recommendation to the board of {org} in sixty seconds: "
+           "problem, decision, evidence, what it takes, and why now.", ev[:3], "Lead with the single strongest fact."),
+        rt("challenge", "Challenge Arena", "Read a rival team's answer. Identify its single most material weakness, "
+           "unsupported assumption, overlooked stakeholder or implementation risk, and suggest a correction.", ev,
+           "Check whether the rival's numbers are backed by the case."),
+        rt("escape", "Crack the Case", "Unlock each puzzle in turn using the case evidence. Fewer attempts score more.",
+           ev, "Every answer is in the case or is a clearly marked inference."),
+        rt("market_shock", "Market Shock", "Allocate your budget across the levers, explain the strategic logic, then "
+           "see the simulated consequences when the market shock hits.", ev, "Balance short-term and long-term effects."),
+        rt("negotiation", "Stakeholder Negotiation", "Your team represents one stakeholder. Meet the paired team, "
+           "negotiate toward an agreement, then record what was agreed.", ev[:2], "Ask what the other side cannot give up."),
+        rt("wildcard", "The Wildcard", "A surprise constraint has been drawn. Respond to it and show why your answer still "
+           "holds up.", ev[:2], "Re-read the constraints in the case."),
+    ]
+    tensions = a.get("tensions") or []
+    twists = [
+        {"title": "A rival matches your move", "type": "competitor", "evidence": facts[-1:],
+         "description": "Hypothetical: within a month, the strongest competitor launches a near-identical offer at a lower price."},
+        {"title": "Budget cut by a third", "type": "funding", "evidence": figs[:1],
+         "description": "Hypothetical: the board cuts next year's budget for this initiative by a third."},
+        {"title": "Customer backlash goes viral", "type": "customer_backlash", "evidence": facts[:1],
+         "description": "Hypothetical: a complaint about the current programme goes viral and the press asks for comment."},
+    ]
+    puzzles = []
+    if figs:
+        f0 = next((e for e in reg if e["id"] == figs[0]), None)
+        if f0:
+            puzzles.append({"kind": "evidence_match", "prompt": f"Which evidence item supports the claim: “{f0['text'][:120]}”?",
+                            "options": [figs[0]] + [x for x in (facts + texts)[:3] if x != figs[0]],
+                            "answer_index": 0, "explanation": f"{figs[0]} states this directly.", "evidence": [figs[0]],
+                            "inference": False, "hint": "It is a figure, not a narrative fact."})
+    if opts:
+        puzzles.append({"kind": "missing_information", "prompt": f"Which option does the case present as a choice for {prot}?",
+                        "options": [opts[0]["name"], "Selling the company", "Closing every store", "Doing nothing is not discussed"],
+                        "answer_index": 0, "explanation": "It is one of the options listed in the case.",
+                        "evidence": texts[-1:], "inference": False, "hint": "Look at the options section."})
+    if stakes:
+        s0 = stakes[0]
+        puzzles.append({"kind": "exposed_stakeholder", "prompt": f"Whose position is described as: “{(s0.get('position') or '')[:90]}”?",
+                        "options": [s0["name"]] + [s["name"] for s in stakes[1:4]] or [s0["name"], "Nobody"],
+                        "answer_index": 0, "explanation": "See the stakeholder exhibit.", "evidence": [],
+                        "inference": False, "hint": "Check the stakeholder map."})
+    if tensions:
+        puzzles.append({"kind": "root_cause", "prompt": "Which tension does the case identify?",
+                        "options": [tensions[0], "Too few stores", "A shortage of products", "Lack of a website"],
+                        "answer_index": 0, "explanation": "It is listed as a key tension in the case.", "evidence": facts[:1],
+                        "inference": True, "hint": "Think about what the company traded off."})
+    while len(puzzles) < 3:
+        puzzles.append({"kind": "timeline", "prompt": "What comes first in the case's story?",
+                        "options": ["The situation described in the opening", "The board decision", "The outcome"],
+                        "answer_index": 0, "explanation": "The decision is still open at the end of the case.",
+                        "evidence": texts[:1], "inference": True, "hint": "The case ends before the decision."})
+    lever = lambda n, d, **e: {"name": n, "description": d, "effects": {m: e.get(m, 0) for m in  # noqa: E731
+                               ("revenue", "cost", "customer_sentiment", "reputation", "market_share", "morale")}}
+    levers = [lever(o["name"], o.get("description", ""), revenue=3 - i, cost=-2 + i, customer_sentiment=1 + i,
+                    reputation=i, market_share=2 - i, morale=i - 1) for i, o in enumerate(opts[:3])] or [
+        lever("Price and promotions", "Spend on discounts", revenue=3, cost=-3, customer_sentiment=1),
+        lever("Customer experience", "Spend on service and stores", revenue=1, cost=-1, customer_sentiment=3, morale=2)]
+    return {
+        "case_type": "decision", "industry": (pkg.get("context") or {}).get("industry", ""),
+        "recommended_preset": "classic",
+        "recommendation_reason": "The case has a clear decision with several defensible options (demo mode).",
+        "extract": {"protagonist": prot, "decision_authority": (bp.get("protagonist") or {}).get("title", ""),
+                    "dilemma": bp.get("central_dilemma", ""), "deadline": bp.get("decision_date", ""),
+                    "root_problem": (a.get("summary") or "")[:300], "triggers": (a.get("key_facts") or [])[:3],
+                    "constraints": tensions[:3], "uncertainties": ["How customers will respond"],
+                    "ethical_tensions": ["Fair treatment of customers and employees"],
+                    "learning_objectives": (bp.get("learning_objectives") or [])[:4],
+                    "options": [{"name": o["name"], "description": o.get("description", ""), "origin": "case",
+                                 "evidence": texts[-1:]} for o in opts]},
+        "round_texts": round_texts, "twists": twists, "puzzles": puzzles,
+        "market": {"levers": levers,
+                   "shock": {"title": "Demand shock", "description": "Hypothetical: a new low-price competitor enters "
+                             "and demand softens for two quarters.",
+                             "effects": {"revenue": -8, "cost": 0, "customer_sentiment": -3, "reputation": 0,
+                                         "market_share": -6, "morale": -2}},
+                   "assumptions": ["Effects are simple index points per 10% of budget, starting from 100.",
+                                   "Effects add up; there are no interactions between levers.",
+                                   "The shock applies equally to every team.",
+                                   "Illustrative model for discussion, not a forecast."]},
+        "roles": [{"stakeholder": s["name"] + (f" ({s.get('role')})" if s.get("role") else ""),
+                   "objectives": s.get("interests", ""), "constraints": s.get("position", ""), "evidence": []}
+                  for s in stakes[:6]],
+        "wildcards": [], "missions": [], "team_names": [],
+    }

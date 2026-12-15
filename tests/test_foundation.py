@@ -39,7 +39,7 @@ def test_migrates_legacy_sqlite_without_losing_data(tmp_path, monkeypatch):
         assert db.q1("SELECT COUNT(*) n FROM case_versions")["n"] == 1
         assert db.q1("SELECT user_id, kind FROM sessions") == {"user_id": "u1", "kind": "user"}
         assert auth.check_credentials("old@uni.edu", "secret123")
-        assert [r["version"] for r in db.q("SELECT version FROM schema_version ORDER BY version")] == [1, 2, 3, 4]
+        assert [r["version"] for r in db.q("SELECT version FROM schema_version ORDER BY version")] == [1, 2, 3, 4, 5]
         backups = list(tmp_path.glob("old.db.before-*.bak"))
         assert len(backups) == 1
         b = sqlite3.connect(backups[0])

@@ -21,6 +21,7 @@ JOBS = {
     "exhibits": "Stakeholders and exhibits",
     "checking": "Quality check",
     "visual": "Visuals (infographics)",
+    "arena": "Case Arena (game design, scoring and debrief)",
 }
 
 
@@ -99,6 +100,9 @@ SPEC = {
     # One per learning material generated (study cards, role-play or classroom materials).
     "limit_materials_per_user_day": (lambda: 15, _count),
     "limit_materials_global_day": (lambda: 60, _count),
+    # One per Case Arena game plan designed on request (the plan drafted automatically with each case is not counted).
+    "limit_arena_per_user_day": (lambda: 10, _count),
+    "limit_arena_global_day": (lambda: 40, _count),
     "limit_scans_per_user_day": (lambda: 5, _count),
     "limit_scans_global_day": (lambda: 30, _count),
     "limit_source_reads_per_user_day": (lambda: 30, _count),

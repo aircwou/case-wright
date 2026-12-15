@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import config, crypto, db, fetch, ingest, jobs, limits, llm, monitor, security
-from .routes import accounts, admin, cases, cron, watch
+from .routes import accounts, admin, arena, cases, cron, watch
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("casewright")
@@ -73,7 +73,7 @@ async def _unencodable(_, e):
     return JSONResponse({"detail": "The text contains characters that can't be used."}, status_code=400)
 
 
-for module in (accounts, cases, watch, admin, cron):
+for module in (accounts, cases, watch, admin, cron, arena):
     app.include_router(module.router)
 
 

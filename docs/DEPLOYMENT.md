@@ -311,6 +311,13 @@ from SQLite to PostgreSQL.
 | `CRON_TOKEN` | (none) | Enables `/api/cron/scan` (at least 16 characters) |
 | `CASEWRIGHT_SCAN_HOURS` | `6` | Event Monitor interval |
 | `CASEWRIGHT_MAX_UPLOAD_MB` | `25` | Upload size limit |
+| `CASEWRIGHT_ARENA_SESSION_HOURS` | `6` | How long a Case Arena game stays joinable, counted from when it is opened |
+| `CASEWRIGHT_ARENA_MAX_PLAYERS` | `100` | Most students in one Case Arena game |
+| `CASEWRIGHT_ARENA_MAX_TEAMS` | `100` | Most teams (or individual players) in one game |
+| `CASEWRIGHT_ARENA_EVAL_WORKERS` | `8` | Answers scored at the same time (own pool, separate from case writing). Lower it if your AI provider's rate limit is small |
+| `CASEWRIGHT_ARENA_AUTO_DRAFT` | `1` | `0` stops drafting a game plan automatically for every new case. Each draft is one more AI request per case |
+| `CASEWRIGHT_ARENA_MAX_EVALS_PER_GAME` | `2000` | AI scorings (including re-scorings) one game may use; after that, answers are scored by hand |
+| `CASEWRIGHT_ARENA_MAX_ANSWERS_PER_ROUND` | `6` | Official answers (revisions) one team or student may send in a round |
 | `ANTHROPIC_API_KEY`, `CASEWRIGHT_MODEL`, `CASEWRIGHT_SCREEN_MODEL` | | Optional paid Anthropic access from the environment |
 | `RESEND_API_KEY`, `EMAIL_FROM` | | Email through the Resend API |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_TLS` | | Email through SMTP |
@@ -355,6 +362,28 @@ so they wait their turn with cases.
 For news items whose article can't be read, Casewright gathers related news reports. If there is not enough
 material, it says so instead of writing the case.
 
+**Case Arena**: one call drafts the game blueprint (rounds, twists, puzzles, roles, shocks) from the student
+material only; the instructor edits and approves it before teams can join. Each submission is scored by one call
+against the round's rubric (the team's answer is passed as quoted data, never as instructions). Scores are clamped to
+the rubric, unknown evidence ids are dropped, and feedback that overlaps the teaching note (7-word match) is held for
+the instructor. Instructor overrides add a new score row; the original is kept and the change is logged with the
+rubric version. Deadlines are kept by the server (2-second grace); resubmissions are idempotent by a client key.
+
+Live updates use the WebSocket `/ws/arena/{sid}`, which only announces a new revision number; each client then
+fetches the view it is allowed to see (instructor, projector or team), with 4-second polling as a fallback. Team
+access uses signed tokens stored hashed; rejoining needs the team PIN (30 failed PINs in 5 minutes are refused).
+The projector link carries its own read-only key. QR codes are drawn server-side with `segno`.
+
+The game plan, answer scoring and debrief use the AI job named *Case Arena* in the admin panel, so they can be routed
+to a different provider from case writing. Free-tier providers have daily request limits: a class of 100 can use a
+large part of one. When a provider is at its limit, a scoring waits and retries a few times; if it still fails, the
+answer shows as *failed* and the instructor scores it by hand or clicks *Re-evaluate* later. Designing a game on
+request counts against the "Case Arena games" limits (admin panel, Settings); the plan drafted automatically with a
+case does not. Rows for a game (students' names, answers, scores) are deleted with the game or with its case.
+
+Live updates need WebSockets, which Render and `uvicorn[standard]` support. If a proxy blocks them, every screen falls
+back to polling every 4 seconds; the console shows "Live" when the socket works and "Reconnecting…" when it does not.
+
 ## 12. Tests
 
 ```bash
@@ -383,6 +412,24 @@ Endpoints are under `/api`. The web app signs in with a session cookie. Errors a
 | POST | `/api/cases/{id}/retry`, `/api/cases/{id}/refine` | Try again; AI revision of one part |
 | GET/POST | `/api/cases/{id}/versions`, `.../versions/{vid}/restore` | History |
 | GET/POST | `/api/cases/{id}/materials` | Learning materials: status and content; generate or regenerate |
+| GET | `/api/arena/meta` | Modes, forms, presets, power-ups and limits |
+| GET | `/api/arena/sessions` | All your games with status, students and current leader |
+| GET | `/api/arena/sessions/{sid}/rankings` | Every student or team ranked, with members and per-round quality (instructor only) |
+| GET/POST | `/api/cases/{id}/arena` | List / create Case Arena games for a case (`{"preset"}` or custom rounds) |
+| GET/DELETE | `/api/arena/sessions/{sid}` | Instructor view of a game / delete it |
+| PUT | `/api/arena/sessions/{sid}/blueprint` | Save the game plan (`{"blueprint", "rev"}`; 409 if `rev` is stale) |
+| POST | `/api/arena/sessions/{sid}/apply-preset`, `.../regenerate`, `.../open` | Change preset, redraft, open to teams |
+| POST | `/api/arena/sessions/{sid}/action` | Game control (`start`, `release`, `pause`, `resume`, `extend`, `lock`, `reveal`, `end`, …) |
+| POST | `/api/arena/sessions/{sid}/override`, `.../bonus`, `.../reevaluate`, `.../scores/{id}/approve` | Instructor scoring |
+| POST | `/api/arena/sessions/{sid}/debrief` | Rebuild the debrief |
+| GET | `/api/arena/sessions/{sid}/export.csv?kind=results\|audit` | Results or audit CSV |
+| GET | `/api/arena/sessions/{sid}/qr.svg` | Join QR code |
+| GET/POST/DELETE | `/api/arena/presets` | Your saved game presets |
+| GET | `/api/arena/screen/{sid}?k=` | Projector view (read-only key) |
+| GET | `/api/arena/lookup/{code}`, POST `/api/arena/join` | Team join (no account) |
+| GET/PUT/POST | `/api/arena/play/state`, `.../draft`, `.../submit`, `.../puzzle`, `.../powerup`, `.../vote` | Team play (team token) |
+| WS | `/ws/arena/{sid}` | Revision announcements (`?k=`, `?t=` or instructor cookie) |
+| GET | `/api/cases/{id}/evidence` | Numbered evidence register (E1, E2…) cited by Case Arena |
 | POST | `/api/cases/{id}/share` | Student link on/off, with or without study cards |
 | GET | `/api/shared/{token}` | Public student view |
 | GET | `/api/cases/{id}/export?part=case\|tn\|all\|cards\|roleplay\|classroom` | Word export |

@@ -17,6 +17,10 @@ from . import ai, config, db, demo, llm, mailer, materials, research, settings
 
 log = logging.getLogger("casewright.jobs")
 _pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="casegen")
+# Case Arena has its own pools: a game plan must not wait behind case writing, and a class of 100 answers
+# must not be scored one at a time.
+_task_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="arena-task")
+_eval_pool = ThreadPoolExecutor(max_workers=max(1, config.ARENA_EVAL_WORKERS), thread_name_prefix="arena-eval")
 
 MIN_WAIT = 30
 MAX_BACKOFF = 3600
@@ -157,6 +161,11 @@ def _write(case_id: str, case: dict) -> None:
         _waits.pop(case_id, None)
         for kind in wanted:
             _enqueue(f"{case_id}/{kind}")
+        try:  # a game plan for the class, drafted in the background; never fails the case
+            from .routes import arena as arena_routes
+            arena_routes.auto_draft(case_id)
+        except Exception:
+            log.error("Could not draft a Case Arena game for %s: %s", case_id, traceback.format_exc())
     except _Gone:
         db.ex("DELETE FROM case_stages WHERE case_id=?", (case_id,))
         _waits.pop(case_id, None)
@@ -268,6 +277,29 @@ def _run_queued(key: str) -> None:
         log.error("Job %s could not be run: %s", key, traceback.format_exc())
 
 
+def _guarded(fn: Callable, *args) -> None:
+    try:
+        fn(*args)
+    except Exception:
+        log.error("Arena job %s failed: %s", getattr(fn, "__name__", "?"), traceback.format_exc())
+
+
+def submit_task(fn: Callable, *args) -> None:
+    """Run a Case Arena background task (game plan, debrief)."""
+    _task_pool.submit(_guarded, fn, *args)
+
+
+def submit_eval(fn: Callable, score_id: str) -> None:
+    """Score one Case Arena answer on the scoring pool."""
+    _eval_pool.submit(_guarded, fn, score_id)
+
+
+def submit_eval_later(fn: Callable, score_id: str, delay: float) -> None:
+    timer = threading.Timer(delay, submit_eval, (fn, score_id))
+    timer.daemon = True
+    timer.start()
+
+
 def submit(case_id: str) -> None:
     _waits.pop(case_id, None)
     _set(case_id, status="queued", stage="Waiting to start", progress=0, error="", notice="", retry_at=None)
@@ -287,3 +319,8 @@ def resume_interrupted() -> None:
             _later(c["id"], min(delay, MAX_WAIT))
         else:
             _enqueue(c["id"])
+    from .routes import arena as arena_routes   # games being drafted and answers waiting to be scored
+    for g in db.q("SELECT id FROM arena_sessions WHERE status='generating'"):
+        submit_task(arena_routes.blueprint_job, g["id"], None)
+    for sc in db.q("SELECT id FROM arena_scores WHERE status='pending'"):
+        submit_eval(arena_routes.evaluate_job, sc["id"])

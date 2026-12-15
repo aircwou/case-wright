@@ -53,6 +53,30 @@ Use it as a printed checklist the first few times.
 | C5 | Download **Teaching note only** for your own preparation | Download dialog | Saved on your computer |
 | C6 | After the course, turn the link off: untick **Turn on the student link**, click **Save** | Share dialog | Link no longer works |
 
+## Procedure C2: Run a Case Arena session (optional)
+
+| # | Action | Where | Done when |
+|---|---|---|---|
+| G1 | Open **Case Arena** and click **Review and open** on the game drafted with the case (or, on the case page, **🏆 Case Arena game** → **✨ Design the game** for another one) | Case Arena page | Game plan appears |
+| G1a | Choose *How students play* (individual or teams) and the class size (up to 100) | Game plan → Players and settings | Settings saved |
+| G2 | Edit rounds, timers and rubrics; approve every twist and shock; save | Game-plan editor | *Before teams can join* is empty |
+| G3 | Click **Approve and open lobby →**; open the projector view on the classroom screen | Arena console | Code and QR code visible |
+| G4 | Teams join by QR code or code; check every team appears | Projector / console | *Teams (n/n)* matches the room |
+| G5 | For each round: **Start** → **Release** → **Lock submissions** → review scores → **Reveal** | Arena console | Round revealed |
+| G6 | Override any score you disagree with (reason required) | Review dialog | Override shown as *instructor* |
+| G7 | **🏁 End game**; run the debrief; download Results CSV and Audit CSV | Arena console | CSVs saved |
+| G8 | Open **🏅 Rankings** to review every student's scores; print or download if needed | Rankings page | Rankings recorded |
+
+**Large classes.** One game holds up to 100 students. A server with 2 CPU cores comfortably runs one class of 100;
+run one class per server process (see the deployment guide). With real AI scoring, 100 answers are scored about eight
+at a time, so expect one to two minutes before every score in a round is ready; use that time for discussion.
+
+**Rehearsal with 10 teams (recommended before first class use).** Run the server in demo mode
+(`CASEWRIGHT_DEMO_MODE=1`), open the console on a laptop, the projector view in a second window and ten phone or
+browser windows (private windows count as separate teams). Check that all ten teams join, see the same instructions,
+submit at about the same time, and that one window taken offline while submitting delivers its answer when it comes
+back. Then lock, reveal, override one score, run a plot twist, end the game and download the CSV.
+
 ## Procedure D: Let Casewright find cases for you (Method 2)
 
 | # | Action | Where | Done when |

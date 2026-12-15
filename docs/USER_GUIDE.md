@@ -145,6 +145,66 @@ Casewright: download the Word file to change the wording. If you edit the case a
 were made from an earlier version. They are AI-written drafts, so check them before use. Each one counts towards a
 daily limit, and the case text is sent to the AI services to write it.
 
+## Case Arena (live class game)
+
+Case Arena turns a case into a timed classroom game for up to **100 students**. Students play on their phones without
+an account; you run the game from your laptop and show the projector view to the room. The case itself is not changed.
+
+**A game for every case.** Whenever Casewright finishes writing a case (from your own source or from a case idea), it
+also drafts a Case Arena game for it, set up for individual play by up to 100 students. You'll find it under
+**Case Arena** in the top menu, marked *Ready for you to review*. Nothing is shown to students until you approve it.
+
+**Individual or teams.** In the game plan, choose *How students play*:
+* **Individual:** every student types their own name on their own phone and is ranked individually. If two students
+  have the same name, the second is asked to add an initial. A student who changes phone types the same name and the
+  4-digit PIN shown on their first screen.
+* **Teams:** students pick or name a team; teammates join the same team on other phones with its PIN.
+
+*Class size* caps the number of students (at most 100); the next student is told the game is full.
+
+1. **Plan the game.** Open the drafted game from **Case Arena**, or open a case and click **🏆 Case Arena game** to
+   design another one: choose a preset (*Quick*, *Classic*, *Championship*, *Escape* or *Simulation*) or your own
+   sequence of rounds, then click **✨ Design the game**. Casewright drafts every round from the case: instructions,
+   twists, puzzles, stakeholder roles and market shocks.
+2. **Check the plan.** Edit any round, its timer or its rubric (each rubric must add up to 100). Approve every plot
+   twist and market shock before play; the plan lists anything still to fix under *Before teams can join*. Click
+   **Approve and open lobby →** when you're happy.
+3. **Students join.** Show the projector view (**📺 Open projector view**). Students scan the QR code or enter
+   the six-character code, then type their name (individual play) or pick a team. The game stays open for joining for
+   6 hours from when you open it. A team that wants to rejoin on another phone uses the team
+   PIN shown in your console.
+4. **Run each round.** **Start**, then **Release** the round. Teams draft together (answers autosave) and submit.
+   Use **Pause**, **+1 min**, **Lock submissions** and **Reveal** to pace the room. If a phone loses its connection,
+   the answer is kept on the phone and sent automatically when it reconnects.
+5. **Review scores.** Answers are scored against the rubric out of 100. Click **Review** to read an answer, change
+   any criterion score (you must give a reason), approve, re-score, hide an answer or show an anonymous excerpt on
+   the projector. Every change is kept in the audit log.
+6. **End the game** with **🏁 End game**. Teams see final awards, achievements and a reflection prompt; you get a
+   debrief with common misconceptions and points to discuss. Download **Results CSV** or **Audit CSV**.
+
+**Rankings.** Click **🏅 Rankings** in the game console, or **Rankings** next to any game under **Case Arena**,
+to see every student (or team) ranked with their score in each round, quality, speed and bonus. You can search for a
+student, print the list or download it as CSV. Rankings include rounds you haven't revealed to the class yet, and
+stay available after the game ends. The **Case Arena** page lists all your games with the current leader.
+
+**Rounds available:** First-Mover Challenge, Boardroom Battle, Plot Twist, Make It Work! Implementation Sprint,
+60-Second Boardroom Pitch, Challenge Arena, Crack the Case: Evidence Escape, Market Shock, Stakeholder Negotiation
+and The Wildcard Round.
+
+**How scoring works.** Quality (rubric, out of 100 per round), speed and bonus are kept separate. Speed points (up to
+5 per round, for the fastest teams) go only to complete answers that reach the quality threshold (50 by default),
+so a fast but weak answer earns nothing for speed. Your scores always replace the automatic ones. Comeback bonuses
+can be given only to teams in the lower half of the board. Power-ups (clue, extra time, rebuttal, evidence reveal,
+swap a constraint) each have a stated cost; a team that takes extra time cannot earn speed points in that round.
+
+**Fairness and privacy.** The projector never shows student names or drafts. Scoring never sees the teaching note,
+and feedback that would reveal teaching-note text is held back for you to review. Market Shock results are a
+simulation, clearly labelled, not historical data. Game scores describe performance in this activity only.
+
+In demo mode (no AI key), scores come from a simple rule-based heuristic; review and override them as needed.
+
+---
+
 ## 5. Share the case with students
 
 1. Click **Share with students**.

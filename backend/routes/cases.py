@@ -4,7 +4,8 @@ import secrets
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 
-from .. import ai, auth, config, db, demo, export, ingest, jobs, limits, llm, materials, research, security, settings
+from .. import ai, auth, config, db, demo, evidence, export, ingest, jobs, limits, llm, materials, research, security, settings
+from . import arena as arena_routes
 
 router = APIRouter()
 
@@ -203,12 +204,21 @@ def retry(cid: str, user=Depends(auth.current_user)):
 @router.delete("/api/cases/{cid}")
 def delete_case(cid: str, user=Depends(auth.current_user)):
     _own_case(cid, user)
-    db.ex("DELETE FROM case_versions WHERE case_id=?", (cid,))
-    db.ex("DELETE FROM case_stages WHERE case_id=?", (cid,))
-    db.ex("DELETE FROM case_materials WHERE case_id=?", (cid,))
-    db.ex("DELETE FROM cases WHERE id=?", (cid,))
-    db.ex("UPDATE events SET status='new', case_id=NULL WHERE case_id=?", (cid,))
+    with db.tx() as t:
+        arena_routes.purge_case(t, cid)   # the class games made from this case, with their students' answers
+        t.execute("DELETE FROM case_versions WHERE case_id=?", (cid,))
+        t.execute("DELETE FROM case_stages WHERE case_id=?", (cid,))
+        t.execute("DELETE FROM case_materials WHERE case_id=?", (cid,))
+        t.execute("DELETE FROM cases WHERE id=?", (cid,))
+        t.execute("UPDATE events SET status='new', case_id=NULL WHERE case_id=?", (cid,))
     return {"ok": True}
+
+
+@router.get("/api/cases/{cid}/evidence")
+def case_evidence(cid: str, user=Depends(auth.current_user)):
+    """The numbered evidence register (E1, E2, …) that Case Arena challenges cite."""
+    c = _own_case(cid, user)
+    return evidence.register(c, db.loads(c["package_json"], {}))
 
 
 @router.get("/api/cases/{cid}/versions")

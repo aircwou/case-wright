@@ -4,19 +4,22 @@
     python -m backend.admin_cli reset-totp --email you@uni.edu
     python -m backend.admin_cli demote --email you@uni.edu
     python -m backend.admin_cli list-admins
+    python -m backend.admin_cli setup-free-models    # Google AI Studio and Groq free tiers
 
 It also works from the owner's computer against a hosted database: set DATABASE_URL and the
 same CASEWRIGHT_SECRET as the server (it encrypts the two-factor secrets).
 """
 import argparse
 import getpass
+import os
 import re
 import sys
 import time
 
 from .accounts import auth, totp
+from .ai_services import provider_store
 from . import config
-from .core import crypto, db
+from .core import crypto, db, settings
 from .web import security
 
 ACTOR = {"email": "command line"}
@@ -144,16 +147,49 @@ def list_admins(args) -> None:
               f"{'DISABLED  ' if r['disabled'] else ''}last sign-in: {last}")
 
 
+# Best model first. Jobs that need many cheap calls start with the models that allow 500 a day.
+WRITING = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3-flash-preview",
+           "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+LITE = WRITING[-2:]
+SCREENING = ["openai/gpt-oss-20b", "openai/gpt-oss-120b", *LITE]
+HIGH_VOLUME_JOBS = ("reading", "checking", "arena")
+
+
+def setup_free_models(args) -> None:
+    """One provider entry per free model, and the order they are tried in. Safe to run again."""
+    keys = {kind: os.getenv(env) or getpass.getpass(f"{label} API key (not shown): ").strip()
+            for kind, env, label in (("gemini", "GEMINI_API_KEY", "Google AI Studio"), ("groq", "GROQ_API_KEY", "Groq"))}
+    if not all(keys.values()):
+        raise CliError("Both keys are needed.")
+    have = {(p["kind"], p["model_writing"]): p["id"] for p in provider_store.list_providers()}
+    ids = {}
+    for model in dict.fromkeys(WRITING + SCREENING):
+        kind = "groq" if "/" in model else "gemini"
+        data = {"name": model.split("/")[-1], "model_writing": model, "api_key": keys[kind], "enabled": True}
+        try:
+            old = have.get((kind, model))
+            ids[model] = (provider_store.update_provider(old, data) if old
+                          else provider_store.create_provider({**data, "kind": kind}))["id"]
+        except ValueError as e:
+            raise CliError(str(e))
+    provider_store.set_order("writing", [ids[m] for m in WRITING])
+    provider_store.set_order("screening", [ids[m] for m in SCREENING])
+    for job in settings.JOBS:
+        provider_store.set_order(job, [ids[m] for m in LITE] if job in HIGH_VOLUME_JOBS else [])
+    security.audit("admin.cli.setup_free_models", actor=ACTOR)
+    print(f"Set up {len(ids)} free models. Any other provider is kept but no longer used.")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m backend.admin_cli", description="Manage Casewright administrators.")
     sub = parser.add_subparsers(dest="command", required=True)
     for command, fn in (("create-admin", create_admin), ("reset-totp", reset_totp), ("demote", demote),
-                        ("list-admins", list_admins)):
+                        ("list-admins", list_admins), ("setup-free-models", setup_free_models)):
         p = sub.add_parser(command)
         p.set_defaults(fn=fn)
         p.add_argument("--secret-changed", action="store_true",
                        help="continue although CASEWRIGHT_SECRET cannot read the stored values")
-        if command != "list-admins":
+        if command not in ("list-admins", "setup-free-models"):
             p.add_argument("--email", required=True, type=lambda s: s.strip().lower())
         if command == "create-admin":
             p.add_argument("--name", default="")

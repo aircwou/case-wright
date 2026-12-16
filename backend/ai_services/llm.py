@@ -12,7 +12,7 @@ from contextvars import ContextVar
 from dataclasses import replace
 from typing import Callable
 
-from . import budgets, pacing, provider_store, providers
+from . import budgets, free_limits, pacing, provider_store, providers
 from .. import config
 from ..core import settings
 
@@ -128,7 +128,7 @@ def call_json(system: str, user: str, schema: dict, *, task: str = "writing", jo
         raise AIError(NOT_SET_UP, "config")
     who = attributed_to()
     errors: list[providers.ProviderError] = []
-    for cfg in pacing.rested_first(chain):
+    for cfg in pacing.rested_first(free_limits.rotate(chain)):
         if model and cfg.kind == "anthropic":
             cfg = replace(cfg, model=model)
         if cfg.max_input_chars and len(system) + len(user) > cfg.max_input_chars:
@@ -144,6 +144,11 @@ def call_json(system: str, user: str, schema: dict, *, task: str = "writing", jo
             why, left = blocked
             errors.append(providers.ProviderError(why, f"{cfg.name} rejected the API key.") if why == "auth" else
                           providers.ProviderError(why, f"{cfg.name} has reached its usage limit.", retry_after=left))
+            continue
+        full = free_limits.reserve(cfg, (len(system) + len(user)) // 4)  # about 4 characters a token
+        if full is not None:
+            errors.append(providers.ProviderError(
+                "rate_limit", f"{cfg.name} has reached its usage limit.", retry_after=full))
             continue
         adapter = None
         pacing.wait_turn(cfg)

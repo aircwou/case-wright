@@ -1,13 +1,12 @@
-/* Runs in <head> before first paint so the chosen theme never flashes. "light" and "dark" are explicit; no stored value means follow the system. */
+/* Runs in <head> before first paint so the chosen theme never flashes. Light is the default; the visitor can
+   choose "dark" or "system" (follow the operating system, which means no data-theme attribute). */
 (() => {
-  try {
-    const t = localStorage.getItem("cw-theme");
-    if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
-  } catch (e) { /* storage blocked: follow the system */ }
+  const apply = (t) => { if (t === "system") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t === "dark" ? "dark" : "light"; };
+  window.getTheme = () => { try { return localStorage.getItem("cw-theme") || "light"; } catch (e) { return "light"; } };
   // Used by Settings > Appearance: window.setTheme("light" | "dark" | "system")
   window.setTheme = (t) => {
-    try { t === "system" ? localStorage.removeItem("cw-theme") : localStorage.setItem("cw-theme", t); } catch (e) { /* ignore */ }
-    if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
+    try { localStorage.setItem("cw-theme", t); } catch (e) { /* storage blocked: the choice lasts for this page */ }
+    apply(t);
   };
-  window.getTheme = () => { try { return localStorage.getItem("cw-theme") || "system"; } catch (e) { return "system"; } };
+  apply(window.getTheme());
 })();

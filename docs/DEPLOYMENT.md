@@ -6,6 +6,12 @@ It stores data in a SQLite file, or in PostgreSQL when `DATABASE_URL` is set.
 Provider limits and terms quoted here were read on their own websites in December 2026 and change often.
 Check the linked pages before you rely on them.
 
+## Free AI models (Google AI Studio and Groq)
+
+`python -m backend.admin_cli setup-free-models` asks for both keys, adds one provider per free model and sets the
+order. Models of equal quality take turns, and one that is at its limit is skipped. The limits are written in
+`backend/ai_services/free_limits.py`; per-minute counts are kept in memory, so run one process.
+
 ## Choose a setup
 
 | Setup | For | Data | Sections |

@@ -43,6 +43,7 @@
 .case-layout { display: block; }
 .case-main { min-width: 0; }
 .outline[hidden] { display: none; }
+.outline[hidden] + .case-main { grid-column: 1 / -1; } /* no outline: use the whole width, not its 200px column */
 @media (min-width: 1024px) {
   .case-layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--sp-6); align-items: start; }
   .outline { position: sticky; top: calc(var(--sticky-off) + var(--sp-4)); max-height: calc(100vh - var(--sp-7)); overflow-y: auto; padding-right: var(--sp-2); }

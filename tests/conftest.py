@@ -32,7 +32,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from backend import app as appmod, config  # noqa: E402
 from backend.accounts import auth
 from backend.core import db
-from backend.ai_services import pacing
+from backend.ai_services import pacing, free_limits
 from backend.web import security
 
 appmod.app.state.no_scheduler = True
@@ -72,6 +72,8 @@ def no_auto_arena_draft(monkeypatch):
 def fresh_rate_limits():
     security.reset_rate_limits()
     pacing._blocked.clear()
+    free_limits._recent.clear()
+    free_limits._last_used.clear()
 
 
 @pytest.fixture

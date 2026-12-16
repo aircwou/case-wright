@@ -5,7 +5,13 @@ import pytest
 from conftest import PASSWORD
 from fastapi.testclient import TestClient
 
-from backend import ai, app as appmod, auth, config, db, ingest, invites, jobs, llm, monitor, security, settings, usage
+from backend.cases import ai, jobs
+from backend import app as appmod, config
+from backend.accounts import auth, invites
+from backend.core import db, settings, usage
+from backend.sources import ingest, monitor
+from backend.ai_services import llm
+from backend.web import security
 from backend.routes import cases as case_routes, watch as watch_routes
 
 TEXT = "A retailer must decide how to respond to falling loyalty. " * 10
@@ -334,7 +340,7 @@ def test_source_reading_does_not_run_on_the_event_loop():
 # --------------------------------------------------------------------------- headers, docs, Origin
 
 def test_security_headers_everywhere(client, monkeypatch):
-    for path in ("/", "/health", "/static/app.js", "/api/me", "/nothing-here"):
+    for path in ("/", "/health", "/static/app/main.js", "/api/me", "/nothing-here"):
         h = client.get(path).headers
         assert h["x-content-type-options"] == "nosniff" and h["x-frame-options"] == "DENY", path
         assert h["referrer-policy"] == "no-referrer"

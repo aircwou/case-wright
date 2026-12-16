@@ -14,7 +14,10 @@ import re
 import sys
 import time
 
-from . import auth, config, crypto, db, security, totp
+from .accounts import auth, totp
+from . import config
+from .core import crypto, db
+from .web import security
 
 ACTOR = {"email": "command line"}
 

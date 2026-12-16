@@ -5,7 +5,10 @@ import uuid
 
 from conftest import assert_strict_schema, fake_from_schema, wait_for
 
-from backend import arena, config, db, llm, settings  # noqa: E402
+from backend.live import arena  # noqa: E402
+from backend import config
+from backend.core import db, settings
+from backend.ai_services import llm
 
 
 # ------------------------------------------------------------------------------------------- helpers

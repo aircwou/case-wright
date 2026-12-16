@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Casewright administration</title>
+  <script src="/static/shared/theme-init.js"></script>
+  <link rel="icon" type="image/svg+xml" href="/static/shared/icon.svg">
+  <link rel="stylesheet" href="/static/shared/fonts.css">
+  <link rel="stylesheet" href="/static/shared/tokens.css">
+  <link rel="stylesheet" href="/static/shared/components.css">
+  <link rel="stylesheet" href="/static/admin/admin-shell.css">
+  <link rel="stylesheet" href="/static/admin/admin.css">
+</head>
+<body>
+  <a class="skip" id="skip" href="#app">Skip to content</a>
+  <header class="ad-side" id="topbar" hidden>
+    <div class="ad-head">
+      <a class="ad-brand" href="#overview"><span class="ad-logo" aria-hidden="true">C</span><span class="ad-brand-text">Casewright<small>Administration</small></span></a>
+      <button type="button" class="ad-menu-btn" id="menuBtn" aria-expanded="false" aria-controls="adPanel">
+        <svg class="icon" aria-hidden="true"><use href="/static/shared/icons.svg#i-menu"/></svg><span>Menu</span>
+      </button>
+    </div>
+    <div class="ad-panel" id="adPanel">
+      <nav id="nav" class="ad-nav" aria-label="Administration sections">
+        <a href="#overview"><svg class="icon" aria-hidden="true"><use href="/static/shared/icons.svg#i-home"/></svg><span>Overview</span></a>
+        <a href="#providers"><svg class="icon" aria-hidden="true"><use href="/static/shared/icons.svg#i-key"/></svg><span>AI providers</span></a>
+        <a href="#users"><svg class="icon" aria-hidden="true"><use href="/static/shared/icons.svg#i-users"/></svg><span>Users</span></a>
+        <a href="#invitations"><svg class="icon" aria-hidden="true"><use href="/static/shared/icons.svg#i-mail"/></svg><span>Invitations</span></a>
+        <a href="#settings"><svg class="icon" aria-hidden="true"><use href="/static/shared/icons.svg#i-settings"/></svg><span>Settings</span></a>
+        <a href="#usage"><svg class="icon" aria-hidden="true"><use href="/static/shared/icons.svg#i-bar-chart"/></svg><span>Usage</span></a>
+        <a href="#audit"><svg class="icon" aria-hidden="true"><use href="/static/shared/icons.svg#i-activity"/></svg><span>Audit log</span></a>
+      </nav>
+      <a class="ad-back" href="/"><svg class="icon" aria-hidden="true"><use href="/static/shared/icons.svg#i-log-out"/></svg><span>Back to Casewright</span></a>
+      <div class="ad-account">
+        <p class="ad-who"><svg class="icon" aria-hidden="true"><use href="/static/shared/icons.svg#i-shield"/></svg><span><span id="who"></span><span id="session" class="ad-session"></span></span></p>
+        <div class="ad-theme" role="group" aria-label="Appearance">
+          <button type="button" data-theme-set="light" aria-pressed="false">Light</button>
+          <button type="button" data-theme-set="dark" aria-pressed="false">Dark</button>
+          <button type="button" data-theme-set="system" aria-pressed="false">System</button>
+        </div>
+        <button type="button" class="ad-nav-btn" id="changePw"><svg class="icon" aria-hidden="true"><use href="/static/shared/icons.svg#i-lock"/></svg>Change password</button>
+        <button type="button" class="ad-nav-btn" id="logout"><svg class="icon" aria-hidden="true"><use href="/static/shared/icons.svg#i-log-out"/></svg>Sign out</button>
+      </div>
+    </div>
+  </header>
+  <main id="app" tabindex="-1"><div class="boot" role="status"><span class="spinner dark" aria-hidden="true"></span><p>Loading Casewright…</p><p class="slow">The server may be waking up after a quiet period. This can take up to a minute the first time.</p></div></main>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <div id="live" class="sr-only" role="status" aria-live="polite"></div>
+  <dialog id="dialog" class="admin-dialog" aria-labelledby="dialog-title"></dialog>
+  <dialog id="reauth" class="admin-dialog" aria-labelledby="reauth-title"></dialog>
+  <dialog id="confirm" class="admin-dialog" aria-labelledby="confirm-title"></dialog>
+  <noscript><p class="banner">The administration page needs JavaScript.</p></noscript>
+  <script src="/static/shared/ui.js"></script>
+  <script src="/static/admin/core.js"></script>
+  <script src="/static/admin/overview.js"></script>
+  <script src="/static/admin/providers.js"></script>
+  <script src="/static/admin/people.js"></script>
+  <script src="/static/admin/settings.js"></script>
+  <script src="/static/admin/main.js"></script>
+</body>
+</html>

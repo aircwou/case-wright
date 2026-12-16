@@ -1,6 +1,6 @@
 # Casewright marketing and SEO notes
 
-The public page (`frontend/landing.html`) is the site's main address for visitors who are not signed in; `/welcome`
+The public page (`frontend/pages/landing.html`) is the site's main address for visitors who are not signed in; `/welcome`
 shows it to everyone. Keep every claim here and on the page in line with
 `README.md` and the [user guide](USER_GUIDE.md). Do not add testimonials, ratings, user numbers or logos
 without real ones that you have permission to use.
@@ -64,4 +64,4 @@ Replace `[link]` with `https://your-address/`.
 
 ## Social preview image
 
-`frontend/og-image.png` (1200 x 630). Replace it if the headline or branding changes.
+`frontend/landing/og-image.png` (1200 x 630). Replace it if the headline or branding changes.

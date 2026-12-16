@@ -1,7 +1,12 @@
 """Method 2: watchlists, case ideas (events) and the notification inbox."""
 from fastapi import APIRouter, Depends, HTTPException
 
-from .. import auth, db, ingest, jobs, limits, llm, monitor, security
+from ..accounts import auth
+from ..cases import case_store, jobs
+from ..core import db
+from ..sources import ingest, monitor
+from ..web import limits, security
+from ..ai_services import llm
 
 router = APIRouter()
 
@@ -123,16 +128,13 @@ def draft_from_event(eid: str, body: limits.DraftIn, user=Depends(auth.current_u
     ctx = {"industry": e["industry"] or ""}
     ctx.update({k: v for k, v in body.context.items() if v})
     cid = db.new_id()
-    t = db.now()
     with db.tx(lock="quota:case"):
         # The article took a while to read: another request may have drafted this event meanwhile.
         now_event = db.q1("SELECT case_id FROM events WHERE id=?", (eid,))
         if now_event and now_event["case_id"] and db.q1("SELECT id FROM cases WHERE id=?", (now_event["case_id"],)):
             return {"id": now_event["case_id"]}
         with security.quota("case", user["id"]):
-            db.ex("""INSERT INTO cases (id,user_id,title,status,source_kind,source_ref,source_text,context_json,
-                     created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)""",
-                  (cid, user["id"], e["title"][:200], "queued", kind, ref, text, db.dumps(ctx), t, t))
+            case_store.insert_queued(cid, user["id"], e["title"], kind, ref, text, ctx)
             db.ex("UPDATE events SET status='drafted', case_id=? WHERE id=?", (cid, eid))
     jobs.submit(cid)
     return {"id": cid}

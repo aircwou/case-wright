@@ -6,7 +6,9 @@ import time
 from conftest import wait_for
 from test_arena import _act, _approve_all, _ids, _join, _scores_ready, _submit, _team_client, good_answer
 
-from backend import arena, config, db
+from backend.live import arena
+from backend import config
+from backend.core import db
 
 
 def _auto_game(c, cid):
@@ -36,7 +38,7 @@ def test_game_is_drafted_with_every_new_case(app_client):
     assert st["play_mode"] == "individual" and st["max_players"] == 100 and st["teams"] == 100
     assert not st["roles_rotation"] and h["status"] == "setup"
     # drafting a game never runs twice for the same case
-    from backend import arena_session
+    from backend.live import arena_session
     assert arena_session.auto_draft(cid) is None
     # it is listed in the portal, waiting for review
     mine = c.get("/api/arena/sessions").json()

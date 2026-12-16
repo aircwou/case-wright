@@ -36,7 +36,9 @@ Path(os.environ["CASEWRIGHT_DB"]).parent.mkdir(parents=True, exist_ok=True)
 
 import uvicorn  # noqa: E402
 
-from backend import auth, config, db  # noqa: E402
+from backend.accounts import auth  # noqa: E402
+from backend import config
+from backend.core import db
 from backend.app import app  # noqa: E402
 from backend.routes import admin  # noqa: E402
 

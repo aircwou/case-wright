@@ -1,11 +1,16 @@
 """Live quiz: scoring and ranking rules, the answer window, secrecy of the correct answer, joining, access control,
 demo-mode writing, validation of AI output, expiry and cleanup when a case is deleted."""
+import asyncio
 import json
 
 import pytest
 from conftest import ARENA_SOURCE, assert_strict_schema, wait_for
 
-from backend import config, db, llm, quiz  # noqa: E402
+from backend.live import session as live
+from backend import config  # noqa: E402
+from backend.core import db
+from backend.ai_services import llm
+from backend.live import quiz
 
 
 # ------------------------------------------------------------------------------------------- helpers
@@ -129,7 +134,7 @@ def test_only_four_question_counts_and_four_times_are_accepted(prof):
 
 def test_ai_output_is_used_only_after_checks_and_never_leaks_the_teaching_note(prof, monkeypatch):
     c, cid = prof
-    from backend import settings
+    from backend.core import settings
     monkeypatch.setattr(settings, "demo_mode", lambda: False)
     case = db.q1("SELECT * FROM cases WHERE id=?", (cid,))
     pkg = db.loads(case["package_json"], {})
@@ -499,7 +504,7 @@ def test_deleting_a_quiz_removes_it_and_its_players(prof):
 
 def test_a_failed_writing_leaves_a_message_and_can_be_retried(prof, monkeypatch):
     c, cid = prof
-    from backend import settings
+    from backend.core import settings
     monkeypatch.setattr(settings, "demo_mode", lambda: False)
     monkeypatch.setattr(llm, "call_json", lambda *a, **k: (_ for _ in ()).throw(llm.AIError("Bad key.", "auth")))
     r = c.post(f"/api/cases/{cid}/quiz", json={"count": 5, "time_limit": 20})
@@ -512,3 +517,13 @@ def test_a_failed_writing_leaves_a_message_and_can_be_retried(prof, monkeypatch)
     assert c.post(f"/api/quiz/sessions/{sid}/regenerate").status_code == 200
     wait_for(lambda: _host(c, sid)["status"] == "setup" and _host(c, sid)["question_list"])
     assert not _host(c, sid)["error"]
+
+
+def test_live_watcher_cleans_up_when_the_last_screen_leaves():
+    async def run():
+        w = {"rev": 1, "ev": asyncio.Event(), "n": 0}
+        key = ("arena_sessions", "gone")
+        live._watch[key] = w
+        await live._watcher(key, w)
+        assert key not in live._watch and w["ev"].is_set()
+    asyncio.run(run())

@@ -29,7 +29,11 @@ os.environ.update({
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from backend import app as appmod, auth, config, db, pacing, security  # noqa: E402
+from backend import app as appmod, config  # noqa: E402
+from backend.accounts import auth
+from backend.core import db
+from backend.ai_services import pacing
+from backend.web import security
 
 appmod.app.state.no_scheduler = True
 PASSWORD = "Correct-horse-9-battery"
@@ -155,7 +159,7 @@ def wait_for(fn, timeout=30, every=0.1):
 
 
 def _generous():
-    from backend import settings
+    from backend.core import settings
     settings.update({k: 100000 for k in settings.SPEC if k.startswith("limit_")} | {"demo_mode": "on"})
 
 

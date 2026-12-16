@@ -6,8 +6,12 @@ import re
 
 import pytest
 
-from backend import (admin_cli, auth, config, crypto, db, fetch, invites, provider_store, providers, security,
-                     settings, totp, usage)
+from backend import admin_cli, config
+from backend.accounts import auth, invites, totp
+from backend.core import crypto, db, settings, usage
+from backend.sources import fetch
+from backend.ai_services import provider_store, providers
+from backend.web import security
 from backend.routes import admin as admin_routes
 from conftest import PASSWORD
 
@@ -646,14 +650,14 @@ def test_cli_needs_a_real_secret_for_a_hosted_database(monkeypatch, capsys):
 
 def test_page_is_served_and_fits_the_content_security_policy(client):
     r = client.get("/admin")
-    assert r.status_code == 200 and "/static/admin.js" in r.text
-    assert client.get("/static/admin.js").status_code == 200
-    assert client.get("/static/admin.css").status_code == 200
-    html = (FRONTEND / "admin.html").read_text()
-    script = (FRONTEND / "admin.js").read_text()
+    assert r.status_code == 200 and "/static/admin/main.js" in r.text
+    assert client.get("/static/admin/main.js").status_code == 200
+    assert client.get("/static/admin/admin.css").status_code == 200
+    html = (FRONTEND / "pages" / "admin.html").read_text()
+    script = "".join(p.read_text(encoding="utf-8") for p in (FRONTEND / "admin").glob("*.js"))
     assert not re.search(r"<script(?![^>]*\bsrc=)", html)
     assert not re.search(r"\son[a-z]+\s*=", html) and not re.search(r"\sstyle\s*=", html)
-    for text in (html, script, (FRONTEND / "admin.css").read_text()):
+    for text in (html, script, (FRONTEND / "admin" / "admin.css").read_text()):
         assert "javascript:" not in text
         assert not re.search(r"""(src|href)=["']https?:|@import|url\(\s*["']?https?:""", text)
     assert "innerHTML" not in script and "eval(" not in script
@@ -662,7 +666,7 @@ def test_page_is_served_and_fits_the_content_security_policy(client):
 
 def test_invitation_and_reset_emails(admin_client, make_user, monkeypatch):
     sent = []
-    monkeypatch.setattr("backend.mailer.send_email", lambda to, subject, text, html=None: sent.append((to, subject, text)) or True)
+    monkeypatch.setattr("backend.core.mailer.send_email", lambda to, subject, text, html=None: sent.append((to, subject, text)) or True)
     reauthed(admin_client)
     inv = admin_client.post("/api/admin/invitations", json={"email": "guest@uni.edu"}).json()
     assert inv["emailed"] and sent[0][0] == "guest@uni.edu" and inv["link"] in sent[0][2]
@@ -670,14 +674,14 @@ def test_invitation_and_reset_emails(admin_client, make_user, monkeypatch):
     uid = make_user("reset-mail@uni.edu")
     r = admin_client.post(f"/api/admin/users/{uid}/reset-password").json()
     assert r["emailed"] and sent[1][0] == "reset-mail@uni.edu" and r["temporary_password"] in sent[1][2]
-    monkeypatch.setattr("backend.mailer.send_email", lambda *a, **k: False)
+    monkeypatch.setattr("backend.core.mailer.send_email", lambda *a, **k: False)
     assert admin_client.post(f"/api/admin/users/{uid}/reset-password").json()["emailed"] is False
 
 
 def test_email_can_be_switched_off(admin_client, make_user, monkeypatch):
     calls = []
     monkeypatch.setenv("RESEND_API_KEY", "re_test")
-    monkeypatch.setattr("backend.mailer.httpx.post", lambda *a, **k: calls.append(1) or __import__("httpx").Response(200, json={}))
+    monkeypatch.setattr("backend.core.mailer.httpx.post", lambda *a, **k: calls.append(1) or __import__("httpx").Response(200, json={}))
     reauthed(admin_client)
     assert admin_client.patch("/api/admin/settings", json={"email_enabled": False}).status_code == 200
     inv = admin_client.post("/api/admin/invitations", json={"email": "guest@uni.edu"}).json()

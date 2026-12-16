@@ -2,7 +2,7 @@
 another user's ids reveal nothing."""
 from fastapi import HTTPException
 
-from .. import db
+from ..core import db
 
 
 def own_case(cid: str, user: dict) -> dict:

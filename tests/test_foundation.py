@@ -6,7 +6,11 @@ import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
-from backend import (auth, config, crypto, db, invites, migrations, provider_store, security, settings, usage)
+from backend.accounts import auth, invites
+from backend import config
+from backend.core import crypto, db, migrations, settings, usage
+from backend.ai_services import provider_store
+from backend.web import security
 
 KEY = "sk-test-0123456789abcdefWXYZ"
 

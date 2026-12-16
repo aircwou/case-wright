@@ -10,7 +10,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from backend import config, db, fetch, ingest, limits, llm, monitor
+from backend import config
+from backend.core import db
+from backend.sources import fetch, ingest, monitor
+from backend.web import limits
+from backend.ai_services import llm
 
 ARTICLE = ("<html><head><title>Retail story</title></head><body><article><p>"
            + "The retailer must decide whether to start a paid membership this year. " * 12

@@ -11,10 +11,14 @@ import pytest
 from conftest import PASSWORD
 from fastapi.testclient import TestClient
 
-from backend import (ai, app as appmod, auth, config, crypto, db, fetch, ingest, jobs, monitor, provider_store,
-                     providers,
-                     security, settings, totp, usage)
-from backend.providers import openai_compat
+from backend.cases import ai, case_store, jobs
+from backend import app as appmod, config
+from backend.accounts import auth, totp
+from backend.core import crypto, db, settings, usage
+from backend.sources import fetch, ingest, monitor
+from backend.ai_services import provider_store, providers
+from backend.web import security
+from backend.ai_services.providers import openai_compat
 from backend.routes import accounts, cases as case_routes
 
 TEXT = "A retailer must decide how to respond to falling loyalty. " * 10
@@ -250,12 +254,12 @@ def versions(cid):
 def test_versions_are_pruned_and_saves_limited(make_user, monkeypatch):
     c, uid = signed_in(make_user)
     cid = add_case(uid)
-    for n in range(case_routes.MAX_VERSIONS + 5):
+    for n in range(case_store.MAX_VERSIONS + 5):
         assert c.put(f"/api/cases/{cid}", json={"package": {"n": n}, "note": f"v{n}"}).status_code == 200
     kept = [v["note"] for v in versions(cid)]
-    assert len(kept) == case_routes.MAX_VERSIONS and kept[0] == "v0" and kept[-1] == "v24" and "v1" not in kept
+    assert len(kept) == case_store.MAX_VERSIONS and kept[0] == "v0" and kept[-1] == "v24" and "v1" not in kept
     assert c.post(f"/api/cases/{cid}/versions/{versions(cid)[0]['id']}/restore").status_code == 200
-    assert len(versions(cid)) == case_routes.MAX_VERSIONS
+    assert len(versions(cid)) == case_store.MAX_VERSIONS
     monkeypatch.setattr(case_routes, "SAVES_PER_10_MINUTES", 2)
     security.reset_rate_limits()
     codes = [c.put(f"/api/cases/{cid}", json={"package": {}}).status_code for _ in range(3)]
@@ -266,15 +270,15 @@ def test_versions_are_pruned_and_saves_limited(make_user, monkeypatch):
 def test_storage_per_user_is_capped(make_user, monkeypatch):
     c, uid = signed_in(make_user)
     a, b = add_case(uid), add_case(uid)
-    monkeypatch.setattr(case_routes, "MAX_STORED_CHARS", 10_000)
+    monkeypatch.setattr(case_store, "MAX_STORED_CHARS", 10_000)
     save = lambda cid, size: c.put(f"/api/cases/{cid}", json={"package": {"x": "y" * size}})
     for cid in (a, b, a, b, a, b):
         assert save(cid, 2_000).status_code == 200
-        assert case_routes._stored_chars(uid) <= 10_000
+        assert case_store.stored_chars(uid) <= 10_000
     assert versions(a) and versions(b)
-    before = case_routes._stored_chars(uid), db.q1("SELECT package_json FROM cases WHERE id=?", (a,))
+    before = case_store.stored_chars(uid), db.q1("SELECT package_json FROM cases WHERE id=?", (a,))
     assert save(a, 20_000).status_code == 413
-    assert (case_routes._stored_chars(uid), db.q1("SELECT package_json FROM cases WHERE id=?", (a,))) == before
+    assert (case_store.stored_chars(uid), db.q1("SELECT package_json FROM cases WHERE id=?", (a,))) == before
 
 
 def test_large_cases_are_not_sent_for_revision(make_user, monkeypatch):

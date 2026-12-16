@@ -6,7 +6,10 @@ import time
 import docx
 import pytest
 
-from backend import ai, auth, db, demo, jobs, llm, materials, migrations, providers, settings
+from backend.cases import ai, demo, jobs, materials
+from backend.accounts import auth
+from backend.core import db, migrations, settings
+from backend.ai_services import llm, providers
 
 SOURCE = "A retail company must decide how to win back loyal shoppers before its board meets in three weeks. " * 3
 

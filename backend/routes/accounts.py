@@ -5,7 +5,12 @@ from typing import Annotated
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from .. import auth, config, db, invites, limits, llm, mailer, monitor, security, settings
+from ..accounts import auth, invites
+from .. import config
+from ..core import db, mailer, settings
+from ..web import limits, security
+from ..ai_services import llm
+from ..sources import monitor
 
 router = APIRouter()
 

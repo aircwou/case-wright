@@ -1,7 +1,11 @@
 """Start from a topic: the latest news is read, three case ideas are suggested, one is picked as the source."""
 import pytest
 
-from backend import ai, db, jobs, llm, monitor, research, security, settings
+from backend.cases import ai, jobs
+from backend.core import db, settings
+from backend.ai_services import llm
+from backend.sources import monitor, research
+from backend.web import security
 
 
 @pytest.fixture(autouse=True)

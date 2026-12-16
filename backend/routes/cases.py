@@ -4,14 +4,18 @@ import secrets
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 
-from .. import ai, arena_session, auth, config, db, demo, evidence, export, ingest, jobs, limits, llm, materials, quiz, research, security, settings
+from ..cases import ai, case_store, demo, evidence, export, jobs, materials
+from ..accounts import auth
+from .. import config
+from ..core import db, settings
+from ..sources import ingest, research
+from ..web import limits, security
+from ..ai_services import llm
 from .access import own_case as _own_case
 
 router = APIRouter()
 
 # Storage limits, so that saving over and over cannot fill a small database.
-MAX_VERSIONS = 20                  # per case: the first draft and the newest ones
-MAX_STORED_CHARS = 40_000_000      # per user: current packages plus every kept version
 MAX_REFINE_CHARS = 400_000         # a whole package is sent to the AI with each revision
 SAVES_PER_10_MINUTES = 60
 
@@ -63,10 +67,7 @@ def create_case(body: limits.CaseIn, user=Depends(auth.current_user)):
     title = body.title or (body.analysis or {}).get("headline") or "Untitled case"
     t = db.now()
     with security.quota("case", user["id"]):
-        db.ex("""INSERT INTO cases (id,user_id,title,status,source_kind,source_ref,source_text,context_json,
-                 created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)""",
-              (cid, user["id"], title[:200], "queued", body.source_kind, body.source_ref, body.source_text,
-               db.dumps(ctx), t, t))
+        case_store.insert_queued(cid, user["id"], title, body.source_kind, body.source_ref, body.source_text, ctx)
         for kind in dict.fromkeys(body.materials):  # over a limit: the case is not created either
             with security.quota("material", user["id"]):
                 db.ex("INSERT INTO case_materials (case_id,kind,status,created_at,updated_at) VALUES (?,?,?,?,?)",
@@ -102,44 +103,6 @@ def get_case(cid: str, user=Depends(auth.current_user)):
     return _case_out(_own_case(cid, user))
 
 
-def _stored_chars(user_id: str) -> int:
-    row = db.q1("""SELECT (SELECT COALESCE(SUM(LENGTH(v.package_json)),0) FROM case_versions v
-                           JOIN cases c ON c.id=v.case_id WHERE c.user_id=?)
-                        + (SELECT COALESCE(SUM(LENGTH(package_json)),0) FROM cases WHERE user_id=?)
-                        + (SELECT COALESCE(SUM(LENGTH(m.content_json)),0) FROM case_materials m
-                           JOIN cases c ON c.id=m.case_id WHERE c.user_id=?) AS n""",
-                (user_id, user_id, user_id))
-    return int(row["n"] or 0)
-
-
-def _store_package(user_id: str, cid: str, pj: str, note: str, title: str | None = None) -> None:
-    """Make `pj` the case's package and keep it as a version. Old versions are dropped to stay within
-    the limits; if even then the user is over, nothing is changed (413)."""
-    with db.tx(lock=f"storage:{user_id}"):
-        db.ex("UPDATE cases SET package_json=?, updated_at=? WHERE id=?", (pj, db.now(), cid))
-        if title is not None:
-            db.ex("UPDATE cases SET title=? WHERE id=?", (title, cid))
-        db.ex("INSERT INTO case_versions (case_id,package_json,note,created_at) VALUES (?,?,?,?)",
-              (cid, pj, note[:200], db.now()))
-        ids = [r["id"] for r in db.q("SELECT id FROM case_versions WHERE case_id=? ORDER BY id DESC", (cid,))]
-        for old in ids[MAX_VERSIONS - 1:-1]:  # keeps the newest ones and the very first
-            db.ex("DELETE FROM case_versions WHERE id=?", (old,))
-        excess = _stored_chars(user_id) - MAX_STORED_CHARS
-        if excess <= 0:
-            return
-        # Then the oldest versions of any of the user's cases, never the newest one of a case.
-        for r in db.q("""SELECT v.id, LENGTH(v.package_json) AS n FROM case_versions v
-                         JOIN cases c ON c.id=v.case_id
-                         WHERE c.user_id=? AND v.id < (SELECT MAX(m.id) FROM case_versions m WHERE m.case_id=v.case_id)
-                         ORDER BY v.id""", (user_id,)):
-            db.ex("DELETE FROM case_versions WHERE id=?", (r["id"],))
-            excess -= r["n"]
-            if excess <= 0:
-                return
-        raise HTTPException(413, "Your saved cases have reached the storage limit. Delete a case you no longer "
-                                 "need, then try again.")
-
-
 @router.put("/api/cases/{cid}")
 def save_case(cid: str, body: limits.SaveIn, user=Depends(auth.current_user)):
     c = _own_case(cid, user)
@@ -149,7 +112,7 @@ def save_case(cid: str, body: limits.SaveIn, user=Depends(auth.current_user)):
     pj = db.dumps(body.package)
     blueprint = body.package.get("blueprint")
     title = body.title or (blueprint.get("title") if isinstance(blueprint, dict) else "") or c["title"]
-    _store_package(user["id"], cid, pj, body.note, str(title)[:200])
+    case_store.store_package(user["id"], cid, pj, body.note, str(title)[:200])
     return {"ok": True}
 
 
@@ -175,7 +138,7 @@ def refine(cid: str, body: limits.RefineIn, user=Depends(auth.current_user)):
         # Read again: the AI call takes minutes, and edits saved meanwhile must not be written over.
         latest = db.loads(_own_case(cid, user)["package_json"], {})
         latest[body.part] = new
-        _store_package(user["id"], cid, db.dumps(latest), f"AI revision of {body.part}: {body.instruction[:120]}",
+        case_store.store_package(user["id"], cid, db.dumps(latest), f"AI revision of {body.part}: {body.instruction[:120]}",
                        title)
     return {"part": body.part, "value": new, "demo": settings.demo_mode()}
 
@@ -197,14 +160,7 @@ def retry(cid: str, user=Depends(auth.current_user)):
 @router.delete("/api/cases/{cid}")
 def delete_case(cid: str, user=Depends(auth.current_user)):
     _own_case(cid, user)
-    with db.tx() as t:
-        arena_session.purge_case(t, cid)   # the class games made from this case, with their students' answers
-        quiz.purge_case(t, cid)            # and its live quizzes, with their players
-        t.execute("DELETE FROM case_versions WHERE case_id=?", (cid,))
-        t.execute("DELETE FROM case_stages WHERE case_id=?", (cid,))
-        t.execute("DELETE FROM case_materials WHERE case_id=?", (cid,))
-        t.execute("DELETE FROM cases WHERE id=?", (cid,))
-        t.execute("UPDATE events SET status='new', case_id=NULL WHERE case_id=?", (cid,))
+    case_store.delete(cid)
     return {"ok": True}
 
 
@@ -228,7 +184,7 @@ def restore(cid: str, vid: int, user=Depends(auth.current_user)):
     if not v:
         raise HTTPException(404, "Version not found.")
     security.rate_limit(f"save:{user['id']}", SAVES_PER_10_MINUTES, 600)
-    _store_package(user["id"], cid, v["package_json"], f"Restored version from {v['note']}")
+    case_store.store_package(user["id"], cid, v["package_json"], f"Restored version from {v['note']}")
     return {"ok": True}
 
 
@@ -297,7 +253,7 @@ def make_materials(cid: str, body: limits.MaterialsIn, user=Depends(auth.current
     with db.tx(lock="quota:material"):  # two clicks start (and count) one attempt
         if _own_case(cid, user)["status"] != "ready":
             raise HTTPException(400, "This case is still being written.")
-        if _stored_chars(user["id"]) >= MAX_STORED_CHARS:
+        if case_store.stored_chars(user["id"]) >= case_store.MAX_STORED_CHARS:
             raise HTTPException(413, "Your saved cases have reached the storage limit. Delete a case you no longer "
                                      "need, then try again.")
         for kind in dict.fromkeys(body.kinds):

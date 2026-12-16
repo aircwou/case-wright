@@ -1,7 +1,11 @@
 """Per-job provider order and daily request limits. All replies are fake."""
 import pytest
 
-from backend import ai, auth, budgets, config, db, llm, provider_store, providers, schemas, settings, usage, materials
+from backend.cases import ai, schemas, materials
+from backend.accounts import auth
+from backend.ai_services import budgets, llm, provider_store, providers
+from backend import config
+from backend.core import db, settings, usage
 SCHEMA = schemas.obj({"answer": schemas.S})
 KEY = "sk-test-0123456789abcdef"
 

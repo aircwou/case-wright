@@ -16,8 +16,12 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
-from .. import (auth, budgets, mailer, config, crypto, db, fetch, invites, provider_store, providers, security, settings,
-                totp)
+from ..accounts import auth, invites, totp
+from ..ai_services import budgets, provider_store, providers
+from ..core import mailer, crypto, db, settings
+from .. import config
+from ..sources import fetch
+from ..web import security
 
 log = logging.getLogger("casewright.admin")
 
@@ -57,7 +61,7 @@ def _audit(action: str, request: Request, admin: dict | None = None, target: str
 
 @router.get("/admin", include_in_schema=False)
 def admin_page():
-    return FileResponse(config.ROOT / "frontend" / "admin.html")
+    return FileResponse(config.ROOT / "frontend" / "pages" / "admin.html")
 
 
 # ============================================================ sign-in

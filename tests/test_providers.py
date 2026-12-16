@@ -4,8 +4,12 @@ import json
 import httpx
 import pytest
 
-from backend import ai, config, db, demo, fetch, ingest, jobs, llm, monitor, provider_store, providers, research, schemas, settings, pacing
-from backend.providers import openai_compat
+from backend.cases import ai, demo, jobs, schemas
+from backend import config
+from backend.core import db, settings
+from backend.sources import fetch, ingest, monitor, research
+from backend.ai_services import llm, provider_store, providers, pacing
+from backend.ai_services.providers import openai_compat
 
 KEY = "sk-test-0123456789abcdef"
 SCHEMA = schemas.obj({"answer": schemas.S, "n": schemas.I})

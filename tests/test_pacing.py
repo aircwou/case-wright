@@ -1,7 +1,7 @@
 """Spacing calls, resting a limited provider, and short retries for waiting users."""
 import pytest
 
-from backend import llm, pacing, provider_store
+from backend.ai_services import llm, pacing, provider_store
 
 
 def cfg(pid="p", model="m:free", key="k"):

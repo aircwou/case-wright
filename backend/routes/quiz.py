@@ -22,9 +22,12 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from starlette.datastructures import Headers
 
-from .. import auth, config, db, jobs, quiz, security
+from ..accounts import auth
+from .. import config
+from ..core import db
+from ..live import workers, session as live, quiz
+from ..web import security
 from .access import own_case as _own_case
-from .arena import _qr
 
 router = APIRouter()
 
@@ -83,7 +86,7 @@ def create_quiz(cid: str, body: CreateIn, user=Depends(auth.current_user)):
         raise HTTPException(400, f"Choose {', '.join(map(str, quiz.TIMES))} seconds per question.")
     with security.quota("quiz", user["id"]):
         sid = quiz.create(case, user["id"], body.count, body.time_limit, body.title.strip())
-    jobs.submit_task(quiz.generate_job, sid)
+    workers.submit_task(quiz.generate_job, sid)
     return quiz.session_out(_load(sid))
 
 
@@ -110,7 +113,7 @@ def meta(user=Depends(auth.current_user)):
 @router.get("/api/quiz/sessions/{sid}")
 def host_view(sid: str, request: Request, user=Depends(auth.current_user)):
     s = _own_session(sid, user)
-    return quiz.host_view(s, quiz.join_url(request, s["code"]))
+    return quiz.host_view(s, live.join_url(request, f'quiz-play/{s["code"]}'))
 
 
 class QuestionsIn(BaseModel):
@@ -154,7 +157,7 @@ def open_lobby(sid: str, request: Request, user=Depends(auth.current_user)):
     s = _own_session(sid, user)
     quiz.open_lobby(sid)
     s = _load(sid)
-    return quiz.host_view(s, quiz.join_url(request, s["code"]))
+    return quiz.host_view(s, live.join_url(request, f'quiz-play/{s["code"]}'))
 
 
 class ActionIn(BaseModel):
@@ -167,7 +170,7 @@ def host_action(sid: str, body: ActionIn, request: Request, user=Depends(auth.cu
     _own_session(sid, user)
     quiz.act(sid, body.action, body.rev)
     s = _load(sid)
-    return quiz.host_view(s, quiz.join_url(request, s["code"]))
+    return quiz.host_view(s, live.join_url(request, f'quiz-play/{s["code"]}'))
 
 
 @router.delete("/api/quiz/sessions/{sid}")
@@ -189,7 +192,7 @@ def remove_player(sid: str, pid: str, user=Depends(auth.current_user)):
 @router.get("/api/quiz/sessions/{sid}/qr.svg")
 def qr_code(sid: str, request: Request, user=Depends(auth.current_user)):
     s = _own_session(sid, user)
-    return _qr(quiz.join_url(request, s["code"]))
+    return live.qr(live.join_url(request, f'quiz-play/{s["code"]}'))
 
 
 @router.get("/api/quiz/sessions/{sid}/export.csv")
@@ -204,13 +207,13 @@ def export_csv(sid: str, user=Depends(auth.current_user)):
 @router.get("/api/quiz/screen/{sid}")
 def screen_view(sid: str, request: Request, k: str = ""):
     s = _check_screen(sid, k)
-    return quiz.screen_view(s, quiz.join_url(request, s["code"]))
+    return quiz.screen_view(s, live.join_url(request, f'quiz-play/{s["code"]}'))
 
 
 @router.get("/api/quiz/screen/{sid}/qr.svg")
 def screen_qr(sid: str, request: Request, k: str = ""):
     s = _check_screen(sid, k)
-    return _qr(quiz.join_url(request, s["code"]))
+    return live.qr(live.join_url(request, f'quiz-play/{s["code"]}'))
 
 
 # --------------------------------------------------------------------------------------------- players
@@ -280,28 +283,4 @@ async def quiz_socket(ws: WebSocket, sid: str):
         await ws.close(code=4403)
         return
     await ws.accept()
-    w = quiz._watch.get(sid)
-    if not w:
-        w = quiz._watch[sid] = {"rev": s["rev"], "ev": asyncio.Event(), "n": 1}
-        w["task"] = asyncio.create_task(quiz.watcher(sid, w))
-    else:
-        w["n"] += 1
-    if w["n"] > 400:
-        w["n"] -= 1
-        await ws.close(code=4429)
-        return
-    try:
-        while True:
-            if w["rev"] is None:
-                await ws.close(code=4404)
-                return
-            ev = w["ev"]
-            await ws.send_text(json.dumps({"rev": w["rev"], "now": time.time()}))
-            try:
-                await asyncio.wait_for(ev.wait(), timeout=15)   # a change, or a heartbeat every 15 s
-            except asyncio.TimeoutError:
-                pass
-    except Exception:       # the phone went away (closed tab, lost network): nothing to clean up but the count
-        return
-    finally:
-        w["n"] -= 1
+    await live.serve(ws, "quiz_sessions", sid, s["rev"])

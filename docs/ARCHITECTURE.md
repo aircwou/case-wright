@@ -7,54 +7,38 @@ exactly one process.
 
 ## Backend (`backend/`)
 
-| File | What it holds |
+`app.py` (start-up, pages, static files), `config.py` (environment settings) and `admin_cli.py` stay at the top.
+
+| Folder | What it holds |
 |---|---|
-| `app.py` | Start-up, error handlers, static files |
-| `config.py` | Settings read from the environment at start |
-| `settings.py` | Settings an administrator changes while the app runs |
-| `routes/` | HTTP endpoints: `accounts`, `cases`, `watch` (Event Monitor), `admin`, `cron`, `quiz` |
-| `quiz.py` | Live quiz: scoring and ranking rules, question writing and checking, game state, host/projector/player views |
-| **Case writing** | |
-| `jobs.py` | The background worker: saves each finished stage, waits and resumes |
-| `ai.py` | What the AI is asked: prompts, the six stages, long sources, news screening |
-| `materials.py` | Optional learning materials: prompts, content checks |
-| `schemas.py` | The JSON shapes the AI must return |
-| `research.py` | Source material for a news event (no AI) |
-| `demo.py` | Sample content for demo mode |
-| **AI providers** | |
-| `llm.py` | The only route to a model: provider order, failover, waiting |
-| `providers/` | One adapter per kind of service, and reply validation |
-| `provider_store.py` | Provider records, keys and order |
-| `budgets.py` | Daily request limits |
-| `pacing.py` | Spacing calls and resting a limited provider |
-| **Sources and output** | |
-| `ingest.py` | Reading links, files, text and audio |
-| `fetch.py` | The only safe way to request an address supplied by a user or feed |
-| `monitor.py` | News feeds, scoring and the scheduler |
-| `export.py` | Word files |
-| `mailer.py` | Email and the in-app inbox |
-| **Accounts and safety** | |
-| `auth.py`, `invites.py`, `totp.py` | Sign-in, sessions, invitations, two-factor codes |
-| `security.py` | Headers, origin check, rate limits, audit log, access dependencies |
-| `limits.py` | Size limits on input |
-| `usage.py` | Usage records |
-| `crypto.py` | Encryption of stored secrets |
-| `admin_cli.py` | Command line tool for administrators |
-| **Database** | |
-| `db.py`, `migrations.py` | SQLite or PostgreSQL access; numbered schema changes |
+| `routes/` | HTTP endpoints only |
+| `core/` | `db` and `migrations`, admin-changeable `settings`, `crypto`, `usage`, `mailer` |
+| `accounts/` | `auth`, `invites`, `totp` |
+| `web/` | `security` (headers, origin check, rate limits, audit), `limits` (input sizes) |
+| `ai_services/` | `llm` (the only route to a model), `providers/` adapters, `provider_store`, `budgets`, `pacing` |
+| `sources/` | `fetch` (the only safe way to request a user's address), `ingest`, `research`, `monitor` |
+| `cases/` | `case_store`, `jobs` (writing worker), `ai` (prompts), `materials`, `schemas`, `evidence`, `export`, `demo` |
+| `live/` | `session` (shared by both games), `workers`, `quiz`, `arena` (rules), `arena_session`, `arena_play` (student actions), `arena_host` (instructor actions) |
 
 ## Front end (`frontend/`)
 
-Plain HTML, CSS and JavaScript with no build step. `index.html`, `app.js`, `help.js` and `styles.css` are the
-app (`materials.js` holds the learning materials views); `admin.html`, `admin.js` and `admin.css` are the admin panel. The content security policy allows no inline
-scripts.
+Plain HTML, CSS and JavaScript with no build step. The content security policy allows no inline scripts.
 
-The look follows [AIRC-THEME-PROMPT.md](AIRC-THEME-PROMPT.md): tokens and components are in `styles.css`,
-`theme.js` runs the phone navigation, and `fonts.css` serves the fonts in `fonts/` from this site.
+| Folder | What it holds |
+|---|---|
+| `pages/` | `index.html`, `admin.html`, `landing.html` |
+| `shared/` | Design tokens, shared components, fonts, icons, `ui.js`, `theme-init.js` |
+| `app/` | The signed-in app, one script per screen; `main.js` has the router and loads last |
+| `arena/`, `quiz/` | The two class games |
+| `admin/` | The admin panel; `main.js` loads last |
+| `landing/` | The public page |
+
+Scripts are plain (not modules) and share one global scope: names must be unique, and each page's `<script>`
+order matters. The look follows [AIRC-THEME-PROMPT.md](AIRC-THEME-PROMPT.md).
 
 ## How a case is written
 
-`routes/cases.py` creates the case → `jobs.py` picks it up → `ai.generate_package` runs the stages → each stage
+`routes/cases.py` creates the case → `cases/jobs.py` picks it up → `ai.generate_package` runs the stages → each stage
 calls `llm.call_json` → an adapter in `providers/` talks to the service. A finished stage is stored, so a retry
 or a restart continues from there. When every provider is limited, the job is set aside and resumed later.
 
@@ -69,7 +53,7 @@ are kept out of `package_json` so that saving, revising and versioning a case do
 * Every `/api/admin` route except sign-in depends on `security.require_admin` or `require_recent_auth`.
 * Escape everything from users, feeds or models before it reaches HTML.
 * Change the database only by adding a migration; never edit an old one.
-* A new setting goes in `settings.py` (changeable while running) or `config.py` and `.env.example`.
+* A new setting goes in `core/settings.py` (changeable while running) or `config.py` and `.env.example`.
 
 ## Adding things
 

@@ -13,7 +13,10 @@ import httpx
 import pytest
 import yaml
 
-from backend import auth, config, db, export, mailer
+from backend.accounts import auth
+from backend import config
+from backend.core import db, mailer
+from backend.cases import export
 
 ROOT = config.ROOT
 FRONTEND = ROOT / "frontend"
@@ -157,13 +160,13 @@ def test_email_api(smtp, monkeypatch, caplog):
 # --------------------------------------------------------------------------- front end: content rules
 
 def test_front_end_works_under_a_strict_content_security_policy():
-    for name in ("index.html", "app.js", "help.js", "styles.css"):
+    for name in ["pages/index.html", "app/help.js", "app/styles.css"] + [f"app/{p.name}" for p in (FRONTEND / "app").glob("*.js")]:
         s = (FRONTEND / name).read_text(encoding="utf-8")
         assert not re.search(r"<[^>]*\son[a-z]+\s*=", s), name
         assert "javascript:" not in s, name
         assert "fonts.googleapis" not in s and "@import" not in s, name
         assert not re.search(r"""<(script|link|img|iframe)[^>]+(src|href)=["'](https?:)?//""", s), name
-    scripts = re.findall(r"<script([^>]*)>(.*?)</script>", (FRONTEND / "index.html").read_text(), re.S)
+    scripts = re.findall(r"<script([^>]*)>(.*?)</script>", (FRONTEND / "pages" / "index.html").read_text(), re.S)
     assert scripts and all("src=" in attrs and not body.strip() for attrs, body in scripts)
 
 
@@ -172,8 +175,8 @@ def test_front_end_works_under_a_strict_content_security_policy():
 def test_landing_page_has_search_details(client):
     page = client.get("/welcome").text
     assert "{{" not in page and f'<link rel="canonical" href="{config.BASE_URL}/">' in page
-    assert f'content="{config.BASE_URL}/static/og-image.png"' in page
-    assert (FRONTEND / "og-image.png").is_file()
+    assert f'content="{config.BASE_URL}/static/landing/og-image.png"' in page
+    assert (FRONTEND / "landing" / "og-image.png").is_file()
     ld = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', page, re.S)[1])
     faq = next(g for g in ld["@graph"] if g["@type"] == "FAQPage")["mainEntity"]
     assert [q["name"] for q in faq] == re.findall(r"<summary>(.*?)</summary>", page)
@@ -185,7 +188,7 @@ def test_landing_page_has_search_details(client):
 def test_main_address_depends_on_sign_in(client, make_user):
     visitor = client.get("/")
     assert '<body class="lp">' in visitor.text and visitor.headers["vary"] == "Cookie"
-    assert 'src="/static/landing.js"' in visitor.text and 'href="/#/' not in visitor.text
+    assert 'src="/static/landing/landing.js"' in visitor.text and 'href="/#/' not in visitor.text
     assert '<body class="lp">' not in client.get("/app").text
     client.cookies.set("cw_session", "not-a-session")
     assert '<body class="lp">' in client.get("/").text
@@ -239,8 +242,10 @@ async function go(hash) { ctx.location.hash = hash; await run("router()"); await
 const html = () => el("#app").innerHTML;
 const polls = () => [...timers.values()].filter((t) => t.ms >= 3000 && t.ms <= 5000).length;
 async function main() {
-  run(fs.readFileSync(process.argv[1] + "/help.js", "utf8"));
-  run(fs.readFileSync(process.argv[1] + "/app.js", "utf8"));
+  // The app's scripts, in the order the page loads them.
+  const page = fs.readFileSync(process.argv[1] + "/pages/index.html", "utf8");
+  for (const [, src] of page.matchAll(/src="\/static\/(app\/(?!theme|materials|styleguide)[\w-]+\.js)"/g))
+    run(fs.readFileSync(process.argv[1] + "/" + src, "utf8"));
   await settle(); timers.clear();
   const out = {};
 SCENARIO
@@ -432,7 +437,9 @@ const ctx = {
 vm.createContext(ctx);
 const settle = () => new Promise((r) => setImmediate(() => setImmediate(r)));
 async function main() {
-  vm.runInContext(fs.readFileSync(process.argv[1] + "/admin.js", "utf8"), ctx);
+  const page = fs.readFileSync(process.argv[1] + "/pages/admin.html", "utf8");
+  for (const [, src] of page.matchAll(/src="\/static\/(admin\/[\w-]+\.js)"/g))
+    vm.runInContext(fs.readFileSync(process.argv[1] + "/" + src, "utf8"), ctx);
   await settle();
   const app = byId.app, dialog = byId.dialog, out = {};
   const section = async (name) => { ctx.location.hash = "#" + name; await vm.runInContext("render()", ctx); };

@@ -13,7 +13,7 @@ import httpx
 import pytest
 import yaml
 
-from backend import config, db, export, mailer
+from backend import auth, config, db, export, mailer
 
 ROOT = config.ROOT
 FRONTEND = ROOT / "frontend"
@@ -165,6 +165,42 @@ def test_front_end_works_under_a_strict_content_security_policy():
         assert not re.search(r"""<(script|link|img|iframe)[^>]+(src|href)=["'](https?:)?//""", s), name
     scripts = re.findall(r"<script([^>]*)>(.*?)</script>", (FRONTEND / "index.html").read_text(), re.S)
     assert scripts and all("src=" in attrs and not body.strip() for attrs, body in scripts)
+
+
+# --------------------------------------------------------------------------- landing page and search engines
+
+def test_landing_page_has_search_details(client):
+    page = client.get("/welcome").text
+    assert "{{" not in page and f'<link rel="canonical" href="{config.BASE_URL}/">' in page
+    assert f'content="{config.BASE_URL}/static/og-image.png"' in page
+    assert (FRONTEND / "og-image.png").is_file()
+    ld = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', page, re.S)[1])
+    faq = next(g for g in ld["@graph"] if g["@type"] == "FAQPage")["mainEntity"]
+    assert [q["name"] for q in faq] == re.findall(r"<summary>(.*?)</summary>", page)
+    for attrs, body in re.findall(r"<script([^>]*)>(.*?)</script>", page, re.S):
+        assert "ld+json" in attrs or ("src=" in attrs and not body.strip())
+    assert not re.search(r"""<(script|img|iframe)[^>]+src=["'](https?:)?//""", page)
+
+
+def test_main_address_depends_on_sign_in(client, make_user):
+    visitor = client.get("/")
+    assert '<body class="lp">' in visitor.text and visitor.headers["vary"] == "Cookie"
+    assert 'src="/static/landing.js"' in visitor.text and 'href="/#/' not in visitor.text
+    assert '<body class="lp">' not in client.get("/app").text
+    client.cookies.set("cw_session", "not-a-session")
+    assert '<body class="lp">' in client.get("/").text
+    client.cookies.set("cw_session", auth.create_session(make_user("s@uni.edu")))
+    assert '<body class="lp">' not in client.get("/").text
+    assert '<body class="lp">' in client.get("/welcome").text
+
+
+def test_robots_and_sitemap(client):
+    robots = client.get("/robots.txt")
+    assert robots.headers["content-type"].startswith("text/plain")
+    assert "Disallow: /admin" in robots.text and f"Sitemap: {config.BASE_URL}/sitemap.xml" in robots.text
+    sitemap = client.get("/sitemap.xml")
+    assert sitemap.headers["content-type"].startswith("application/xml")
+    assert f"<loc>{config.BASE_URL}/</loc>" in sitemap.text
 
 
 # --------------------------------------------------------------------------- front end: behaviour, run in Node

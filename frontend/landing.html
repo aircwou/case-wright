@@ -3,9 +3,126 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Casewright: turn the news into teaching cases</title>
-  <meta name="description" content="Casewright turns a news link, a report or your own idea into a classroom-ready teaching case with exhibits and a teaching note, then runs it as a live game for up to 100 students.">
+  <title>Teaching Case Generator for Faculty | Casewright</title>
+  <meta name="description" content="Turn a news link or report into a business teaching case with exhibits and a teaching note. Edit it, share it, then run it as a live quiz or class game.">
+  <meta name="keywords" content="teaching case generator, business case study generator, AI case writer, teaching note, case method, MBA case studies, case-based learning, management education, AI for professors, live classroom quiz, case competition game">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="canonical" href="{{BASE_URL}}/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Casewright">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:title" content="Teaching Case Generator for Faculty | Casewright">
+  <meta property="og:description" content="Turn a news link or report into a business teaching case with exhibits and a teaching note. Edit it, share it, then run it as a live quiz or class game.">
+  <meta property="og:url" content="{{BASE_URL}}/">
+  <meta property="og:image" content="{{BASE_URL}}/static/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Casewright: turn this week&#39;s news into tomorrow&#39;s case">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Teaching Case Generator for Faculty | Casewright">
+  <meta name="twitter:description" content="Turn a news link or report into a business teaching case with exhibits and a teaching note. Edit it, share it, then run it as a live quiz or class game.">
+  <meta name="twitter:image" content="{{BASE_URL}}/static/og-image.png">
+  <script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@graph": [
+  {
+   "@type": "SoftwareApplication",
+   "name": "Casewright",
+   "url": "{{BASE_URL}}/",
+   "image": "{{BASE_URL}}/static/og-image.png",
+   "description": "Turn a news link or report into a business teaching case with exhibits and a teaching note. Edit it, share it, then run it as a live quiz or class game.",
+   "applicationCategory": "EducationalApplication",
+   "operatingSystem": "Web browser",
+   "audience": {
+    "@type": "EducationalAudience",
+    "educationalRole": "teacher"
+   },
+   "featureList": [
+    "Teaching cases from web links, documents, audio or text",
+    "Teaching note and numbered exhibits",
+    "Study cards, role-play, classroom activities and infographics",
+    "Live classroom quiz for up to 100 students",
+    "Case Arena class game",
+    "Case-worthy news monitor",
+    "Word download and student share link"
+   ]
+  },
+  {
+   "@type": "FAQPage",
+   "mainEntity": [
+    {
+     "@type": "Question",
+     "name": "What is Casewright?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Casewright is a web app that helps professors turn a news article, report or spoken idea into a decision-focused teaching case with exhibits and a teaching note."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Can it write cases for MBA and undergraduate courses?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Yes. Choose MBA or PGDM, undergraduate, executive education or PhD, and a short, standard or long case of about 1,500, 3,000 or 5,000 words."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Can I write cases in other languages?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Yes. Type the language you want, for example Hindi, Spanish or French, when you check the teaching context."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Do my students need accounts?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "No. The student link for a case needs no login, and Case Arena players join with a code."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "What can I use as a source?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "A web link, a PDF, a Word file, a text file, an audio upload, live dictation or pasted text. The more facts and numbers the source has, the better the exhibits."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "How accurate are the cases?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Casewright writes a teachable case, which can include details it made up so the case works in class. The quality check lists them. Review everything before you teach it."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Who sees the files I upload?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "The AI services your administrator has configured receive your sources, and their terms apply. Do not upload confidential or personal data. The privacy notice names the services."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "How do I get access?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Your administrator sends an invitation link or code. Open the link, or choose Create account and enter the code. Registration can be closed, so ask your administrator if the page says so."
+     }
+    }
+   ]
+  }
+ ]
+}
+  </script>
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg">
+  <script src="/static/landing.js"></script>
   <script src="/static/theme-init.js"></script>
   <link rel="stylesheet" href="/static/fonts.css">
   <link rel="stylesheet" href="/static/tokens.css">
@@ -16,17 +133,18 @@
 
   <header class="lp-bar">
     <div class="lp-wrap lp-bar-in">
-      <a class="lp-brand" href="/welcome"><span class="lp-logo" aria-hidden="true">C</span>Casewright</a>
+      <a class="lp-brand" href="/"><span class="lp-logo" aria-hidden="true">C</span>Casewright</a>
       <nav class="lp-nav" aria-label="Page sections">
         <a href="#package">What you get</a>
-        <a href="#how">How it works</a>
+        <a href="#how">How to use it</a>
         <a href="#ideas">Case ideas</a>
-        <a href="#arena">Case Arena</a>
-        <a href="#faq">Questions</a>
+        <a href="#classroom">In class</a>
+        <a href="#institutions">For schools</a>
+        <a href="#faq">FAQ</a>
       </nav>
       <div class="lp-bar-actions">
-        <a class="lp-link" href="/#/login">Sign in</a>
-        <a class="lp-btn lp-btn-sm" href="/#/register">Create account</a>
+        <a class="lp-link" href="/app#/login">Sign in</a>
+        <a class="lp-btn lp-btn-sm" href="/app#/register">Create account</a>
       </div>
     </div>
   </header>
@@ -36,11 +154,11 @@
     <section class="lp-hero">
       <div class="lp-wrap lp-hero-grid">
         <div class="lp-hero-copy">
-          <p class="lp-kicker">Teaching cases for business school faculty</p>
+          <p class="lp-kicker">AI teaching case generator for business school faculty</p>
           <h1>Turn this week&rsquo;s news into tomorrow&rsquo;s case.</h1>
           <p class="lp-lead">Paste a link, upload a file or describe a situation out loud. Casewright writes the case, the exhibits and the teaching note. You edit before anything reaches a student.</p>
           <div class="lp-cta">
-            <a class="lp-btn" href="/#/register">Create your account</a>
+            <a class="lp-btn" href="/app#/register">Create your account</a>
             <a class="lp-btn lp-btn-quiet" href="#package">See what you get</a>
           </div>
           <p class="lp-fine">Access is usually by invitation from your administrator. Have a code? Enter it on the next screen.</p>
@@ -87,8 +205,8 @@
       <div class="lp-wrap">
         <div class="lp-head">
           <p class="lp-feature-name">The case package</p>
-          <h2 id="package-h">One source in. Five parts out.</h2>
-          <p class="lp-sub">Each part has a clear audience, so you always know what students will and will not see.</p>
+          <h2 id="package-h">A complete business case study, with its teaching note.</h2>
+          <p class="lp-sub">One source in, five parts out. Each part has a clear audience, so you always know what students will and will not see.</p>
         </div>
         <table class="lp-parts">
           <caption class="lp-sr">Parts of a Casewright case package and who sees each part</caption>
@@ -101,6 +219,13 @@
             <tr><th scope="row">Quality check</th><td>An editorial review: is the dilemma clear, do the numbers add up, and which details were invented to make the case teachable.</td><td><span class="lp-who lp-who-you">Only you</span></td></tr>
           </tbody>
         </table>
+        <h3 class="lp-more-h">Made from the same case, when you ask</h3>
+        <dl class="lp-more">
+          <div><dt>Study cards</dt><dd>About 20 to 30 question-and-answer cards on concepts, facts and frameworks, for revision.</dd></div>
+          <div><dt>Role-play</dt><dd>Scenario, roles with private briefs, a timed flow and debrief questions.</dd></div>
+          <div><dt>Classroom activities</dt><dd>Discussions, group exercises, debates, decision challenges and reflection questions.</dd></div>
+          <div><dt>Infographic</dt><dd>Key figures, a chart, a timeline, stakeholders and options as graphics.</dd></div>
+        </dl>
       </div>
     </section>
 
@@ -108,8 +233,8 @@
     <section class="lp-section" id="how" aria-labelledby="how-h">
       <div class="lp-wrap">
         <div class="lp-head">
-          <h2 id="how-h">Three steps, in plain language.</h2>
-          <p class="lp-sub">No prompts to write and nothing to install.</p>
+          <h2 id="how-h">How to write a teaching case in three steps.</h2>
+          <p class="lp-sub">No prompts to write and nothing to install. Writing the full package usually takes 3 to 8 minutes, longer when an AI service is busy.</p>
         </div>
         <ol class="lp-steps">
           <li>
@@ -125,7 +250,14 @@
             <p>Casewright writes in six stages, from analysis to a final quality review. Edit any line in place, or tell it what to improve in plain words. Every version is kept, so you can restore an earlier one.</p>
           </li>
         </ol>
-        <p class="lp-also">Then share a student link that needs no login and hides the teaching note, download Word files, or print and save as PDF.</p>
+        <h3 class="lp-more-h">Then put it to work</h3>
+        <dl class="lp-more lp-more-use">
+          <div><dt>Check before you teach</dt><dd>Open the Quality check tab and read the list of invented details. Edit by hand or use Revise with AI.</dd></div>
+          <div><dt>Share with students</dt><dd>Choose Share with students, turn on the link and paste it into your LMS, email or chat. Students need no account.</dd></div>
+          <div><dt>Download or print</dt><dd>Word files for the student case, the teaching note or the full package, or print and save as PDF.</dd></div>
+          <div><dt>Teach it live</dt><dd>From an open case, choose Teach this case for a live quiz, or open Case Arena for a game in rounds.</dd></div>
+        </dl>
+        <p class="lp-also"><a href="/app#/help/quick-start">Read the full user guide</a></p>
       </div>
     </section>
 
@@ -150,7 +282,32 @@
       </div>
     </section>
 
-    <!-- 6. Case Arena -->
+    <!-- 6. In class -->
+    <section class="lp-section" id="classroom" aria-labelledby="quiz-h">
+      <div class="lp-wrap">
+        <div class="lp-head">
+          <p class="lp-feature-name">Live quiz</p>
+          <h2 id="quiz-h">A live classroom quiz, written from your case.</h2>
+          <p class="lp-sub">Check understanding in a few minutes. Up to 100 students answer on their phones with no account.</p>
+        </div>
+        <ol class="lp-steps">
+          <li>
+            <h3>Write the questions</h3>
+            <p>Choose 5 to 20 multiple choice and true or false questions, then edit every one. They come from the student version of the case, never the teaching note.</p>
+          </li>
+          <li>
+            <h3>Open the lobby</h3>
+            <p>Project the screen. Students type the 6-digit code or scan the QR code and pick a nickname.</p>
+          </li>
+          <li>
+            <h3>Play and review</h3>
+            <p>Correct answers score more when they are faster, with a streak bonus. Show the leaderboard and podium, then download the results as CSV.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- 7. Case Arena -->
     <section class="lp-section lp-stage" id="arena" aria-labelledby="arena-h">
       <div class="lp-wrap lp-split">
         <div>
@@ -172,7 +329,7 @@
       </div>
     </section>
 
-    <!-- 7. Control and honesty -->
+    <!-- 8. Control and honesty -->
     <section class="lp-section" aria-labelledby="trust-h">
       <div class="lp-wrap lp-split lp-split-even">
         <div>
@@ -187,15 +344,44 @@
           <h3 id="know-h">Read this before you upload</h3>
           <p>Your sources and instructions are sent to the AI services your administrator has set up, and their terms apply. Do not upload confidential or personal data.</p>
           <p>AI output can be wrong. Read every case before you teach it.</p>
-          <p><a href="/#/privacy">Read the privacy notice</a></p>
+          <p><a href="/app#/privacy">Read the privacy notice</a></p>
         </aside>
       </div>
     </section>
 
-    <!-- 8. FAQ -->
+    <!-- 9. For institutions -->
+    <section class="lp-section" id="institutions" aria-labelledby="inst-h">
+      <div class="lp-wrap">
+        <div class="lp-head">
+          <p class="lp-feature-name">For schools and departments</p>
+          <h2 id="inst-h">Case-based learning on your own installation.</h2>
+          <p class="lp-sub">Your administrator runs Casewright and decides who gets in and which AI services it uses.</p>
+        </div>
+        <dl class="lp-more lp-more-use">
+          <div><dt>Invitation-only access</dt><dd>Registration is by invitation unless the administrator changes it.</dd></div>
+          <div><dt>Your choice of AI provider</dt><dd>OpenRouter, Google Gemini, Groq for news screening, other OpenAI-compatible services, or Anthropic.</dd></div>
+          <div><dt>Admin controls</dt><dd>Two-factor sign-in for administrators, usage limits, user management and an audit log.</dd></div>
+          <div><dt>Flexible hosting</dt><dd>Run it with Python or Docker, on SQLite or PostgreSQL.</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <!-- 10. FAQ -->
     <section class="lp-section lp-alt" id="faq" aria-labelledby="faq-h">
       <div class="lp-wrap lp-narrow">
         <h2 id="faq-h">Questions faculty ask</h2>
+        <details>
+          <summary>What is Casewright?</summary>
+          <p>Casewright is a web app that helps professors turn a news article, report or spoken idea into a decision-focused teaching case with exhibits and a teaching note.</p>
+        </details>
+        <details>
+          <summary>Can it write cases for MBA and undergraduate courses?</summary>
+          <p>Yes. Choose MBA or PGDM, undergraduate, executive education or PhD, and a short, standard or long case of about 1,500, 3,000 or 5,000 words.</p>
+        </details>
+        <details>
+          <summary>Can I write cases in other languages?</summary>
+          <p>Yes. Type the language you want, for example Hindi, Spanish or French, when you check the teaching context.</p>
+        </details>
         <details>
           <summary>Do my students need accounts?</summary>
           <p>No. The student link for a case needs no login, and Case Arena players join with a code.</p>
@@ -219,13 +405,13 @@
       </div>
     </section>
 
-    <!-- 9. Final CTA -->
+    <!-- 11. Final CTA -->
     <section class="lp-final" aria-labelledby="final-h">
       <div class="lp-wrap lp-final-in">
         <h2 id="final-h">Create your first case from a link you already have open.</h2>
         <div class="lp-cta">
-          <a class="lp-btn lp-btn-on-dark" href="/#/register">Create your account</a>
-          <a class="lp-btn lp-btn-quiet lp-btn-quiet-dark" href="/#/login">Sign in</a>
+          <a class="lp-btn lp-btn-on-dark" href="/app#/register">Create your account</a>
+          <a class="lp-btn lp-btn-quiet lp-btn-quiet-dark" href="/app#/login">Sign in</a>
         </div>
       </div>
     </section>
@@ -235,9 +421,10 @@
     <div class="lp-wrap lp-foot-in">
       <p><span class="lp-logo lp-logo-sm" aria-hidden="true">C</span> Casewright</p>
       <nav aria-label="Footer">
-        <a href="/#/help/quick-start">Help</a>
-        <a href="/#/privacy">Privacy notice</a>
-        <a href="/#/login">Sign in</a>
+        <a href="#how">How to use it</a>
+        <a href="/app#/help/quick-start">User guide</a>
+        <a href="/app#/privacy">Privacy notice</a>
+        <a href="/app#/login">Sign in</a>
       </nav>
     </div>
   </footer>

@@ -48,6 +48,7 @@ unless you change it.
 ## Documentation
 
 * [User guide](docs/USER_GUIDE.md): for professors
+* [Marketing and SEO notes](docs/MARKETING.md): the landing page, search terms, launch copy
 * [Working procedure](docs/WORKING_PROCEDURE.md): step-by-step SOP and checklists
 * [Setup and deployment](docs/DEPLOYMENT.md): installation, free hosting, settings, email, backups, API
 * [Code organisation](docs/ARCHITECTURE.md): for developers

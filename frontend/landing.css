@@ -21,7 +21,7 @@
 .lp-brand { display: inline-flex; align-items: center; gap: var(--sp-2); font-weight: 700; font-size: 18px; color: var(--text) !important; text-decoration: none; min-height: var(--target); }
 .lp-logo { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r-md); background: var(--brand); color: var(--on-brand); font-weight: 700; }
 .lp-logo-sm { width: 24px; height: 24px; border-radius: var(--r-sm); font-size: 13px; }
-.lp-nav { display: flex; gap: var(--sp-1); margin-left: var(--sp-3); }
+.lp-nav { display: flex; gap: var(--sp-1); margin-left: var(--sp-3); white-space: nowrap; }
 .lp-nav a { display: inline-flex; align-items: center; min-height: var(--target); padding: 0 var(--sp-3); color: var(--text-muted); font-size: 15px; font-weight: 500; text-decoration: none; border-radius: var(--r-sm); }
 .lp-nav a:hover { color: var(--text); background: var(--surface-2); }
 .lp-bar-actions { display: flex; align-items: center; gap: var(--sp-2); margin-left: auto; }
@@ -110,6 +110,13 @@
 .lp-steps p { color: var(--text-muted); margin: 0; }
 .lp-also { margin: var(--sp-6) 0 0; color: var(--text-muted); }
 
+/* extras and usage: ruled definition lists, like the package table */
+.lp-more-h { margin: var(--sp-7) 0 var(--sp-4) !important; }
+.lp-more { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--sp-7); margin: 0; }
+.lp-more div { padding: var(--sp-4) 0; border-top: 1px solid var(--border-strong); }
+.lp-more dt { font-weight: 600; font-size: 18px; margin-bottom: var(--sp-1); }
+.lp-more dd { margin: 0; color: var(--text-muted); }
+
 /* case ideas sample */
 .lp-idea { position: relative; display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: var(--sp-4); padding: var(--sp-5); background: var(--surface-0); border: 1px solid var(--border-strong); border-radius: var(--r-lg); }
 .lp-idea-score { display: grid; place-items: center; width: 64px; height: 64px; border-radius: var(--r-md); background: var(--success-bg); color: var(--success-fg); border: 1px solid var(--success-border); font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -167,10 +174,11 @@
 .lp-foot { padding: var(--sp-5) 0 var(--sp-6); background: var(--surface-0); }
 .lp-foot-in { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--sp-3); }
 .lp-foot p { margin: 0; display: flex; align-items: center; gap: var(--sp-2); font-weight: 600; }
-.lp-foot nav { display: flex; gap: var(--sp-2); }
+.lp-foot nav { display: flex; flex-wrap: wrap; gap: var(--sp-2); white-space: nowrap; }
 .lp-foot nav a { display: inline-flex; align-items: center; min-height: var(--target); padding: 0 var(--sp-3); }
 
 /* ---- responsive ---- */
+@media (max-width: 1119px) { .lp-nav { display: none; } }
 @media (max-width: 1023px) {
   .lp-nav { display: none; }
   .lp-hero { padding: var(--sp-6) 0 var(--sp-7); }
@@ -178,6 +186,7 @@
   .lp-hero h1 { max-width: 16ch; }
   .lp-steps { grid-template-columns: minmax(0, 1fr); gap: var(--sp-5); }
   .lp-section { padding: var(--sp-7) 0; }
+  .lp-more { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 719px) {
   .lp { font-size: 16px; }
@@ -208,3 +217,6 @@
 @media (min-width: 400px) and (max-width: 719px) {
   .lp-bar-actions .lp-link { display: inline-flex; }
 }
+
+/* anchored sections clear the sticky bar */
+.lp :is(section[id]) { scroll-margin-top: var(--bar-h); }

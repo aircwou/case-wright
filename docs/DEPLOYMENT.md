@@ -21,7 +21,7 @@ Check the linked pages before you rely on them.
       default branch unless you choose another one.
 - [ ] The repository is private, and `.env`, `data/` and database files are not in it.
 - [ ] `CASEWRIGHT_SECRET` is your own random value, with a copy kept apart from the server and its backups.
-- [ ] The address is `https://`, and `CASEWRIGHT_BASE_URL` matches it (Render sets this itself).
+- [ ] The address is `https://`, and `CASEWRIGHT_BASE_URL` matches it (Render sets this itself). The landing page, `robots.txt` and `sitemap.xml` use it too.
 - [ ] Start with a new, empty database. Do not copy trial or test data or accounts to the server.
 - [ ] Administrator created and two-factor sign-in works (section 4).
 - [ ] At least one provider passes **Test connection**, and its data terms suit your users' material.

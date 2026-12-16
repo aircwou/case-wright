@@ -1,13 +1,14 @@
 """Casewright web server: JSON API + the single-page front end."""
+import html
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Cookie, FastAPI
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import arena_session, config, crypto, db, fetch, ingest, jobs, limits, llm, monitor, quiz, security
+from . import arena_session, auth, config, crypto, db, fetch, ingest, jobs, limits, llm, monitor, quiz, security
 from .routes import accounts, admin, arena, cases, cron, quiz as quiz_routes, watch
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -92,15 +93,47 @@ for module in (accounts, cases, watch, admin, cron, arena, quiz_routes):
 app.mount("/static", StaticFiles(directory=FRONTEND), name="static")
 
 
+def _landing() -> HTMLResponse:
+    """The public landing page: no sign-in, no API calls. Search engines and link previews need
+    absolute addresses, so the public address is filled in here."""
+    page = (FRONTEND / "landing.html").read_text(encoding="utf-8")
+    return HTMLResponse(page.replace("{{BASE_URL}}", html.escape(config.BASE_URL)))
+
+
 @app.get("/")
-def index():
+def index(cw_session: str | None = Cookie(default=None)):
+    """The app for someone who is signed in, the landing page for everyone else. Links of the form
+    /#/... reach here without the part after #; landing.js sends those on to /app."""
+    signed_in = bool(cw_session) and auth.session_for(cw_session) is not None
+    resp = FileResponse(FRONTEND / "index.html") if signed_in else _landing()
+    resp.headers["Cache-Control"] = "no-cache"  # the answer changes on sign-in and sign-out
+    resp.headers["Vary"] = "Cookie"
+    return resp
+
+
+@app.get("/app")
+def application():
     return FileResponse(FRONTEND / "index.html")
 
 
 @app.get("/welcome")
 def welcome():
-    """The public landing page: no sign-in, no API calls."""
-    return FileResponse(FRONTEND / "landing.html")
+    """The landing page, also for someone who is signed in."""
+    return _landing()
+
+
+@app.get("/robots.txt", response_class=PlainTextResponse)
+def robots():
+    return f"User-agent: *\nDisallow: /api/\nDisallow: /admin\n\nSitemap: {config.BASE_URL}/sitemap.xml\n"
+
+
+@app.get("/sitemap.xml")
+def sitemap():
+    xml = ('<?xml version="1.0" encoding="UTF-8"?>\n'
+           '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+           f"  <url><loc>{html.escape(config.BASE_URL)}/</loc></url>\n"
+           "</urlset>\n")
+    return Response(xml, media_type="application/xml")
 
 
 @app.get("/health")

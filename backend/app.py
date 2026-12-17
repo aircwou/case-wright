@@ -5,8 +5,8 @@ from contextlib import asynccontextmanager
 
 from fastapi import Cookie, FastAPI
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
+from starlette.middleware.gzip import GZipMiddleware
 
 from .live import arena_session, quiz
 from .accounts import auth
@@ -14,7 +14,7 @@ from . import config
 from .core import crypto, db
 from .sources import fetch, ingest, monitor
 from .cases import jobs
-from .web import limits, security
+from .web import assets, limits, security
 from .ai_services import llm
 from .routes import accounts, admin, arena, cases, cron, quiz as quiz_routes, watch
 
@@ -41,6 +41,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Casewright", version="1.0.0", lifespan=lifespan, **security.app_kwargs())
 limits.install(app)
 security.install(app)
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)   # last added = outermost: it packs what the others return
 
 
 @app.exception_handler(ingest.IngestError)
@@ -97,13 +98,13 @@ for module in (accounts, cases, watch, admin, cron, arena, quiz_routes):
 
 # ============================================================ front end
 
-app.mount("/static", StaticFiles(directory=FRONTEND), name="static")
+app.mount("/static", assets.FastStatic(directory=FRONTEND), name="static")
 
 
 def _landing() -> HTMLResponse:
     """The public landing page: no sign-in, no API calls. Search engines and link previews need
     absolute addresses, so the public address is filled in here."""
-    page = (FRONTEND / "pages" / "landing.html").read_text(encoding="utf-8")
+    page = assets.page("landing.html").replace("{{FORWARD}}", assets.LANDING_FORWARD)
     return HTMLResponse(page.replace("{{BASE_URL}}", html.escape(config.BASE_URL)))
 
 
@@ -112,7 +113,7 @@ def index(cw_session: str | None = Cookie(default=None)):
     """The app for someone who is signed in, the landing page for everyone else. Links of the form
     /#/... reach here without the part after #; landing.js sends those on to /app."""
     signed_in = bool(cw_session) and auth.session_for(cw_session) is not None
-    resp = FileResponse(FRONTEND / "pages" / "index.html") if signed_in else _landing()
+    resp = HTMLResponse(assets.page("index.html")) if signed_in else _landing()
     resp.headers["Cache-Control"] = "no-cache"  # the answer changes on sign-in and sign-out
     resp.headers["Vary"] = "Cookie"
     return resp
@@ -120,7 +121,16 @@ def index(cw_session: str | None = Cookie(default=None)):
 
 @app.get("/app")
 def application():
-    return FileResponse(FRONTEND / "pages" / "index.html")
+    return HTMLResponse(assets.page("index.html"), headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/assets/{name}", include_in_schema=False)
+def merged_asset(name: str):
+    """The merged scripts and stylesheets of the pages (see web/assets.py). The name is a hash of the content."""
+    hit = assets.bundle(name)
+    if not hit:
+        return PlainTextResponse("Not found", status_code=404)
+    return Response(hit[0], media_type=hit[1], headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
 @app.get("/welcome")

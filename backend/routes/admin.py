@@ -12,7 +12,7 @@ import secrets
 
 from fastapi import APIRouter, Body, Cookie, Depends, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
@@ -21,7 +21,7 @@ from ..ai_services import budgets, provider_store, providers
 from ..core import mailer, crypto, db, settings
 from .. import config
 from ..sources import fetch
-from ..web import security
+from ..web import assets, security
 
 log = logging.getLogger("casewright.admin")
 
@@ -61,7 +61,7 @@ def _audit(action: str, request: Request, admin: dict | None = None, target: str
 
 @router.get("/admin", include_in_schema=False)
 def admin_page():
-    return FileResponse(config.ROOT / "frontend" / "pages" / "admin.html")
+    return HTMLResponse(assets.page("admin.html"), headers={"Cache-Control": "no-cache"})
 
 
 # ============================================================ sign-in

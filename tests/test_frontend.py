@@ -17,6 +17,7 @@ from backend.accounts import auth
 from backend import config
 from backend.core import db, mailer
 from backend.cases import export
+from backend.web import assets
 
 ROOT = config.ROOT
 FRONTEND = ROOT / "frontend"
@@ -181,14 +182,14 @@ def test_landing_page_has_search_details(client):
     faq = next(g for g in ld["@graph"] if g["@type"] == "FAQPage")["mainEntity"]
     assert [q["name"] for q in faq] == re.findall(r"<summary>(.*?)</summary>", page)
     for attrs, body in re.findall(r"<script([^>]*)>(.*?)</script>", page, re.S):
-        assert "ld+json" in attrs or ("src=" in attrs and not body.strip())
+        assert "ld+json" in attrs or ("src=" in attrs and not body.strip()) or body == assets.LANDING_FORWARD
     assert not re.search(r"""<(script|img|iframe)[^>]+src=["'](https?:)?//""", page)
 
 
 def test_main_address_depends_on_sign_in(client, make_user):
     visitor = client.get("/")
-    assert '<body class="lp">' in visitor.text and visitor.headers["vary"] == "Cookie"
-    assert 'src="/static/landing/landing.js"' in visitor.text and 'href="/#/' not in visitor.text
+    assert '<body class="lp">' in visitor.text and "Cookie" in visitor.headers["vary"]
+    assert re.search(r'src="/(static/landing/landing\.js|assets/\w+\.js)', visitor.text) and 'href="/#/' not in visitor.text
     assert '<body class="lp">' not in client.get("/app").text
     client.cookies.set("cw_session", "not-a-session")
     assert '<body class="lp">' in client.get("/").text

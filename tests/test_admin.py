@@ -650,7 +650,7 @@ def test_cli_needs_a_real_secret_for_a_hosted_database(monkeypatch, capsys):
 
 def test_page_is_served_and_fits_the_content_security_policy(client):
     r = client.get("/admin")
-    assert r.status_code == 200 and "/static/admin/main.js" in r.text
+    assert r.status_code == 200 and re.search(r"/(static/admin/main\.js|assets/\w+\.js)", r.text)
     assert client.get("/static/admin/main.js").status_code == 200
     assert client.get("/static/admin/admin.css").status_code == 200
     html = (FRONTEND / "pages" / "admin.html").read_text()

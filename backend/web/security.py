@@ -18,14 +18,14 @@ from starlette.requests import HTTPConnection
 from ..accounts import auth
 from .. import config
 from ..core import db, settings, usage
-from . import limits
+from . import assets, limits
 
 log = logging.getLogger("casewright.security")
 
 ADMIN_COOKIE = "cw_admin"
 REAUTH_SECONDS = 5 * 60
 
-CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+CSP = ("default-src 'self'; script-src 'self' " + assets.FORWARD_CSP_SOURCE + "; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
        "font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; "
        "form-action 'self'")
 _UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}

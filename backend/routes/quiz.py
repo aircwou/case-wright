@@ -240,7 +240,6 @@ def join(body: JoinIn, request: Request):
 def play_view(pa=Depends(player_auth)):
     p, s = pa
     s = _load(s["id"])
-    p = db.q1("SELECT * FROM quiz_players WHERE id=?", (p["id"],)) or p
     return quiz.player_view(s, p)
 
 

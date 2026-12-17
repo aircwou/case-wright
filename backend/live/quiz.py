@@ -391,8 +391,10 @@ def _due(s: dict, t=None) -> bool:
         return False
     if db.now() >= d + GRACE:
         return True
-    n = _count_players(s["id"], t)
-    return n > 0 and _count_answers(s["id"], s["q_idx"], t) >= n
+    r = (t or db).q1("""SELECT (SELECT COUNT(*) FROM quiz_players WHERE session_id=?) AS players,
+                               (SELECT COUNT(*) FROM quiz_answers WHERE session_id=? AND q_index=?) AS answers""",
+                     (s["id"], s["id"], s["q_idx"]))
+    return int(r["players"]) > 0 and int(r["answers"]) >= int(r["players"])
 
 
 def tick(sid: str) -> dict | None:
@@ -537,28 +539,33 @@ def player_from_token(token: str | None) -> tuple[dict, dict]:
 
 
 def answer(player: dict, session_id: str, q_index: int, choice: int) -> None:
-    """Record a player's one answer to the question that is open. Says nothing about right or wrong."""
+    """Record a player's one answer to the question that is open. Says nothing about right or wrong.
+
+    A whole class answers within a second or two, so this must not queue: it takes the quiz lock *shared* (answers
+    run side by side; only the reveal, which scores the answers, takes it exclusively), makes one write, and times the
+    answer from when it arrived, not from when it got its turn."""
+    received = db.now()
     sid = session_id
-    with db.tx(lock=_lock(sid)) as t:
+    with db.tx(lock=_lock(sid), shared=True) as t:
         s = _fresh(t, sid)
         if not s or s["status"] != "question" or s["question_started_at"] is None:
             raise QuizError("This question is closed.", 409)
         if q_index != s["q_idx"]:
             raise QuizError("That question is over.", 409)
         q = current_question(s)
-        elapsed = db.now() - s["question_started_at"]
+        elapsed = received - s["question_started_at"]
         if elapsed > q["time"] + GRACE:
             raise QuizError("Time is up.", 409)
         if not 0 <= choice < len(q["options"]):
             raise QuizError("Choose one of the answers.")
-        if t.q1("SELECT 1 AS x FROM quiz_answers WHERE session_id=? AND player_id=? AND q_index=?",
-                (sid, player["id"], q_index)):
-            raise QuizError("You have already answered this question.", 409)
         ms = int(max(0.0, elapsed) * 1000)
         ok = choice == q["correct"]
-        t.execute("""INSERT INTO quiz_answers (session_id, player_id, q_index, choice, elapsed_ms, correct, points)
-                     VALUES (?,?,?,?,?,?,?)""",
-                  (sid, player["id"], q_index, choice, ms, 1 if ok else 0, speed_points(ms, q["time"]) if ok else 0))
+        # The primary key (quiz, player, question) keeps it to one answer each, however many taps or retries arrive.
+        res = t.execute("""INSERT OR IGNORE INTO quiz_answers (session_id, player_id, q_index, choice, elapsed_ms, correct, points)
+                           VALUES (?,?,?,?,?,?,?)""",
+                        (sid, player["id"], q_index, choice, ms, 1 if ok else 0, speed_points(ms, q["time"]) if ok else 0))
+        if not res.rowcount:
+            raise QuizError("You have already answered this question.", 409)
     tick(sid)      # the last answer closes the question at once
 
 
@@ -679,14 +686,15 @@ def player_view(s: dict, p: dict) -> dict:
     """One player's view. The correct option appears only once the question is revealed."""
     sid, status = s["id"], s["status"]
     q = current_question(s)
-    board = standings(sid, _last(s))
+    ranked = status not in ("lobby", "question")      # nobody sees a rank while a question runs, so skip the ranking query then
+    board = standings(sid, _last(s)) if ranked else []
     me = next((r for r in board if r["id"] == p["id"]), None) or {"rank": None, "score": p["score"], "streak": p["streak"],
                                                                  "moved": 0, "gain": 0}
     out = {"session": {"id": sid, "title": s["title"], "status": status, "rev": s["rev"], "code": s["code"],
                        "total": len(_qs(s)), "q_idx": s["q_idx"]},
            "player": {"id": p["id"], "name": p["name"], "score": me["score"], "streak": me.get("streak", p["streak"]),
                       "rank": me["rank"]},
-           "players": len(board), "timer": _timer(s), "server_now": db.now()}
+           "players": len(board) if ranked else _count_players(sid), "timer": _timer(s), "server_now": db.now()}
     mine = db.q1("SELECT * FROM quiz_answers WHERE session_id=? AND player_id=? AND q_index=?", (sid, p["id"], s["q_idx"])) if q else None
     if q and status == "question":
         out["question"] = _public_question(s, q, False)

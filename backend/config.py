@@ -51,6 +51,7 @@ ARENA_MAX_ANSWERS_PER_ROUND = int(os.getenv("CASEWRIGHT_ARENA_MAX_ANSWERS_PER_RO
 
 # Live quiz: a Kahoot-style class game made from a finished case (see backend/quiz.py).
 QUIZ_SESSION_HOURS = float(os.getenv("CASEWRIGHT_QUIZ_SESSION_HOURS", "6"))   # a quiz stays joinable this long once its lobby is opened
+DB_POOL_MAX = max(2, int(os.getenv("CASEWRIGHT_DB_POOL_MAX", "12")))   # PostgreSQL connections: a class answering at once needs more than a few
 QUIZ_MAX_PLAYERS = int(os.getenv("CASEWRIGHT_QUIZ_MAX_PLAYERS", "100"))       # players in one quiz
 
 

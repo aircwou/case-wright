@@ -22,11 +22,11 @@ const Quiz = (() => {
   const fmtDate = (t) => (t ? new Date(t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" }) + ", " + new Date(t * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }) : "");
 
   /* ------------------------------------------------------------------ public requests (players and the projector are not signed in) */
-  async function pub(path, { method = "GET", json, token } = {}) {
+  async function pub(path, { method = "GET", json, token, timeout = 12000 } = {}) {
     const headers = {};
     if (json !== undefined) headers["Content-Type"] = "application/json";
     if (token) headers["X-Quiz-Player"] = token;
-    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 12000);
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), timeout);
     let r;
     try { r = await fetch(path, { method, headers, body: json !== undefined ? JSON.stringify(json) : undefined, credentials: "same-origin", cache: "no-store", signal: ctl.signal }); }
     catch { const e = new Error("Can't reach the server. Check your connection; this page keeps trying."); e.net = true; throw e; }
@@ -436,7 +436,7 @@ const Quiz = (() => {
     ($("#qzCode") || $("#qzName")).focus();
   }
   async function play(code, me, nav) {
-    let d = null, key = "", sid = null, chosen = null, locked = false, posting = false, on = false, off = 0;
+    let d = null, key = "", sid = null, chosen = null, chosenQ = -1, sent = false, note = "", on = false, off = 0;   // chosen belongs to question chosenQ
     const load = async () => {
       try { d = await pub("/api/quiz/play", { token: me.token }); off = 0; }
       catch (e) {
@@ -452,7 +452,7 @@ const Quiz = (() => {
     function header() { return `<header class="qz-phead"><span class="qz-who">${ico("user")}<b>${esc(d.player.name)}</b></span><span class="tnum"><b>${d.player.score}</b> points</span></header><p class="qz-offline" id="qzOffline" role="status" hidden>${ico("alert-triangle")} Connection lost. Trying again…</p>`; }
     function draw() {
       const s = d.session, q = d.question, r = d.result, st = s.status;
-      const sig = [st, s.q_idx, d.my_choice, locked, r ? 1 : 0, s.rev].join("|");
+      const sig = [st, s.q_idx, d.my_choice, chosen, sent, note, r ? 1 : 0, s.rev].join("|");
       if (sig === key) { const t = $("#qzPlayersN"); if (t) t.textContent = plural(d.players, "player"); return; }
       const newQ = !key.startsWith(`${st}|${s.q_idx}|`) ;
       key = sig;
@@ -460,12 +460,12 @@ const Quiz = (() => {
       if (st === "lobby") {
         main = `<div class="qz-msg">${ico("users", "lg")}<h1>You're in</h1><p>Look at the classroom screen. The quiz starts when your teacher is ready.</p><p class="muted" id="qzPlayersN">${plural(d.players, "player")}</p></div>`;
       } else if (st === "question" && q) {
-        if (d.my_choice !== null && chosen === null) chosen = d.my_choice;
+        if (chosenQ !== q.index) { chosen = null; chosenQ = -1; sent = false; note = ""; }   // a new question: nothing is chosen yet
+        if (d.my_choice !== null && chosen === null) { chosen = d.my_choice; chosenQ = q.index; sent = true; }
         const done = chosen !== null;
-        const over = d.timer && d.timer.deadline_at - (Date.now() / 1000 + (d.server_now - Date.now() / 1000)) < 0;
         main = `<div class="qz-qtop"><p class="qz-kicker">Question ${q.index + 1} of ${q.total}</p>${clockHtml(d)}</div><h1 class="qz-qtext">${esc(q.text)}</h1>
-          <div class="qz-answers" role="group" aria-label="Answers">${q.options.map((o, i) => tile(i, o, { tag: "button", attrs: ` type="button" data-c="${i}" aria-pressed="${chosen === i}"${done ? " disabled" : ""}`, after: chosen === i ? `<span class="qz-ok">${ico("lock")}<b>Locked in</b></span>` : "" }, chosen === i ? "is-chosen" : "")).join("")}</div>
-          <p class="qz-status" id="qzStatus" role="status">${done ? `${ico("lock")} Answer locked in. Waiting for everyone else.` : ""}</p>`;
+          <div class="qz-answers" role="group" aria-label="Answers">${q.options.map((o, i) => tile(i, o, { tag: "button", attrs: ` type="button" data-c="${i}" aria-pressed="${chosen === i}"${done ? " disabled" : ""}`, after: chosen === i ? `<span class="qz-ok">${ico("lock")}<b>${sent ? "Locked in" : note ? "Too late" : "Sending…"}</b></span>` : "" }, chosen === i ? "is-chosen" : "")).join("")}</div>
+          <p class="qz-status" id="qzStatus" role="status">${done ? (sent ? `${ico("lock")} Answer locked in. Waiting for everyone else.` : esc(note) || `${ico("refresh")} Sending your answer…`) : esc(note)}</p>`;
         if (newQ) say(`Question ${q.index + 1} of ${q.total}. ${q.text}`);
       } else if ((st === "reveal" || st === "board") && q && r) {
         const word = !r.answered ? "No answer" : r.correct ? "Correct" : "Incorrect", icn = !r.answered ? "clock" : r.correct ? "check-circle" : "x";
@@ -483,17 +483,25 @@ const Quiz = (() => {
         if (newQ) say(`The quiz is over. You finished ${d.player.rank ? ordinal(d.player.rank) : ""} with ${d.player.score} points.`);
       } else main = `<div class="qz-msg"><h1>Waiting</h1><p>The quiz will continue in a moment.</p></div>`;
       app.innerHTML = `<div class="qz-play">${header()}${main}</div>`;
-      if (st !== "question") chosen = null;
+      if (st !== "question") { chosen = null; chosenQ = -1; sent = false; note = ""; }
       $$("[data-c]").forEach((b) => (b.onclick = () => answer(+b.dataset.c, q)));
     }
     async function answer(i, q) {
-      if (posting || chosen !== null) return;
-      posting = true; chosen = i; locked = true; draw();                // locked in at once: the tap is never lost
-      try { await pub("/api/quiz/answer", { method: "POST", json: { q_index: q.index, choice: i }, token: me.token }); say("Answer locked in."); }
-      catch (e) {
-        if (e.status === 409) { const s = $("#qzStatus"); if (s) s.textContent = /already/i.test(e.message) ? "You already answered this question." : e.message; }
-        else { chosen = null; locked = false; draw(); const s = $("#qzStatus"); if (s) s.textContent = `${e.message} Tap your answer again.`; }
-      } finally { posting = false; locked = chosen !== null; }
+      if (chosen !== null) return;
+      chosen = i; chosenQ = q.index; sent = false; note = ""; draw();
+      for (let n = 0; ; n++) {
+        if (state.nav !== nav || chosenQ !== q.index) return;     // the player left, or the question moved on
+        try { await pub("/api/quiz/answer", { method: "POST", json: { q_index: q.index, choice: i }, token: me.token, timeout: 6000 }); break; }
+        catch (e) {
+          if (e.status === 409 && /already/i.test(e.message)) break;                       // an earlier try got through
+          if (e.status === 409) { note = e.message; draw(); return; }                       // too late: the question closed
+          const again = !e.status || e.status >= 500 || e.status === 429;
+          if (!again || n >= 8) { chosen = null; chosenQ = -1; note = `${e.message} Tap your answer again.`; draw(); return; }
+          await new Promise((ok) => setTimeout(ok, Math.min(1500, 300 * (n + 1))));
+        }
+      }
+      if (state.nav !== nav || chosenQ !== q.index) return;
+      sent = true; note = ""; draw(); say("Answer locked in.");
     }
     clock(nav, () => (d && d.session.status === "question" ? { ...d.timer, offset: d.server_now - Date.now() / 1000, key: `${d.session.q_idx}:${d.timer.started_at}` } : null), () => load().catch(() => {}));
     try { await load(); } catch { app.innerHTML = `<div class="qz-play"><div class="qz-msg"><h1>Can't reach the quiz</h1><p>Check your connection. This page keeps trying.</p></div></div>`; const iv = setInterval(() => { if (state.nav !== nav) return clearInterval(iv); load().then(() => clearInterval(iv)).catch(() => {}); }, 3000); }
@@ -501,3 +509,5 @@ const Quiz = (() => {
 
   return { viewList, viewSetup, viewEdit, viewHost, viewScreen, viewPlay };
 })();
+    /* The tap shows at once ("Sending…"), then "Locked in" when the server has it. A slow or lost request is tried again by
+       itself (the server takes one answer per question, so a repeat is safe) instead of un-choosing the answer. */

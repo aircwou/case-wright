@@ -165,7 +165,7 @@ def _open_pool():
 
     # check= replaces connections that a hosted database dropped while idle.
     # prepare_threshold=None keeps transaction-mode poolers (Neon, Supabase) working.
-    return ConnectionPool(config.DATABASE_URL, min_size=1, max_size=5, open=True, timeout=30,
+    return ConnectionPool(config.DATABASE_URL, min_size=1, max_size=config.DB_POOL_MAX, open=True, timeout=30,
                           kwargs={"autocommit": True, "row_factory": dict_row, "prepare_threshold": None},
                           check=ConnectionPool.check_connection)
 
@@ -211,14 +211,16 @@ def reset_connection() -> None:
 # --------------------------------------------------------------------------- public API
 
 @contextmanager
-def tx(lock: str | None = None):
+def tx(lock: str | None = None, shared: bool = False):
     """A transaction. Yields a Conn (execute / q / q1 / insert).
 
     Everything called on the same thread inside the block, including db.q and db.ex, joins the
     transaction. A nested tx() is a savepoint. Pass lock="some name" to make blocks with the same
     name run one at a time on PostgreSQL (SQLite transactions are already exclusive); use it for
-    check-then-write logic such as quotas.
+    check-then-write logic such as quotas. With shared=True the lock is a shared one: blocks that share it run
+    together, and only wait for (and block) a holder of the exclusive lock of the same name.
     """
+    fn = "pg_advisory_xact_lock_shared" if shared else "pg_advisory_xact_lock"
     current: Conn | None = getattr(_local, "tx", None)
     if current is not None:
         current.depth += 1
@@ -226,7 +228,7 @@ def tx(lock: str | None = None):
         current.raw.execute(f"SAVEPOINT {name}")
         try:
             if lock and current.pg:
-                current.execute("SELECT pg_advisory_xact_lock(hashtext(?))", (lock,))
+                current.execute(f"SELECT {fn}(hashtext(?))", (lock,))
             yield current
         except BaseException:
             current.raw.execute(f"ROLLBACK TO SAVEPOINT {name}")
@@ -243,7 +245,7 @@ def tx(lock: str | None = None):
         with _pool.connection() as raw, raw.transaction():
             c = Conn(raw, True)
             if lock:
-                c.execute("SELECT pg_advisory_xact_lock(hashtext(?))", (lock,))
+                c.execute(f"SELECT {fn}(hashtext(?))", (lock,))
             _local.tx = c
             try:
                 yield c

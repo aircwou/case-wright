@@ -2,6 +2,7 @@
 demo-mode writing, validation of AI output, expiry and cleanup when a case is deleted."""
 import asyncio
 import json
+import time
 
 import pytest
 from conftest import ARENA_SOURCE, assert_strict_schema, wait_for
@@ -527,3 +528,39 @@ def test_live_watcher_cleans_up_when_the_last_screen_leaves():
         await live._watcher(key, w)
         assert key not in live._watch and w["ev"].is_set()
     asyncio.run(run())
+
+
+def test_a_whole_class_answering_at_once_is_all_recorded_once(prof):
+    """Feedback from a real class: answers were slow to lock. They run side by side now, and a repeat (a phone retrying
+    after a slow network) is refused as 'already answered' without a second row."""
+    from concurrent.futures import ThreadPoolExecutor
+    c, cid = prof
+    names = [f"P{i}" for i in range(12)]
+    sid, h, players = _game(c, cid, names=names, count=5, seconds=20)
+    _act(c, sid, "start")
+    q = _host(c, sid)["question"]
+    with ThreadPoolExecutor(12) as pool:
+        first = list(pool.map(lambda pc: _answer(pc, 0, q["correct"]).status_code, players))
+        again = list(pool.map(lambda pc: _answer(pc, 0, q["correct"]).status_code, players))
+    assert first == [200] * 12
+    assert again == [409] * 12
+    assert db.q1("SELECT COUNT(*) AS n FROM quiz_answers WHERE session_id=?", (sid,))["n"] == 12
+    assert _host(c, sid)["status"] == "reveal"          # everyone answered: the question closed
+
+
+def test_an_answer_is_timed_from_when_it_arrived(prof, monkeypatch):
+    """Waiting for a turn on a busy server must not cost the player points."""
+    c, cid = prof
+    sid, h, (a,) = _game(c, cid, names=("Zed",), count=5, seconds=10)
+    _act(c, sid, "start")
+    q = _host(c, sid)["question"]
+    _started_ago(sid, 1.0)
+    real = db.tx
+
+    def slow(*a, **k):          # the database is slow to give this answer its turn
+        time.sleep(0.3)
+        return real(*a, **k)
+    monkeypatch.setattr(db, "tx", slow)
+    assert _answer(a, 0, q["correct"]).status_code == 200
+    ms = db.q1("SELECT elapsed_ms FROM quiz_answers WHERE session_id=?", (sid,))["elapsed_ms"]
+    assert 900 <= ms < 1250      # about 1 s: the 0.3 s wait for a turn is not added on top

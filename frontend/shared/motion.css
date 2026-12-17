@@ -1,0 +1,37 @@
+/* Motion layer. Transform and opacity only, short, and every rule sits inside no-preference so reduced-motion
+   visitors get none of it. Durations and easing come from tokens.css. */
+@media (prefers-reduced-motion: no-preference) {
+  /* One orchestrated moment: a new page eases in. The animation replays because the page content is replaced. */
+  @keyframes page-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  #app > :not(.boot) { animation: page-in var(--dur-slow) var(--ease-out) both; }
+  /* Cards and rows in a list follow, a beat apart, up to eight; the rest arrive with the page. */
+  #app .grid-auto > :nth-child(-n+8), #app .choices > :nth-child(-n+8) { animation: page-in var(--dur-slow) var(--ease-out) both; }
+  #app .grid-auto > :nth-child(2), #app .choices > :nth-child(2) { animation-delay: 40ms; }
+  #app .grid-auto > :nth-child(3), #app .choices > :nth-child(3) { animation-delay: 80ms; }
+  #app .grid-auto > :nth-child(4), #app .choices > :nth-child(4) { animation-delay: 120ms; }
+  #app .grid-auto > :nth-child(n+5), #app .choices > :nth-child(n+5) { animation-delay: 160ms; }
+
+  /* Answers to a press: buttons sink a little, linked cards rise a little. */
+  .btn, button.qz-opt { transition-property: background-color, border-color, color, transform, box-shadow; }
+  .btn:active:not(:disabled), button.qz-opt:active:not(:disabled) { transform: scale(.97); transition-duration: var(--dur-instant); }
+  a.card, .choices .card { transition: transform var(--dur-base) var(--ease-out), box-shadow var(--dur-base) var(--ease-out); }
+  @media (hover: hover) {
+    a.card:hover, .choices a.card:hover, .choices .card:hover { transform: translateY(-2px); box-shadow: var(--shadow-2); }
+  }
+
+  /* Loading placeholders shimmer instead of blinking. */
+  @keyframes shimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+  .skeleton { background: linear-gradient(100deg, var(--surface-2) 30%, var(--surface-1) 50%, var(--surface-2) 70%) 0 0 / 250% 100%;
+    animation: shimmer 1.4s linear infinite; }
+
+  /* Quiz on a phone: locking in an answer lands with a small pop; a result card arrives, a right answer rings. */
+  @keyframes lock-pop { 0% { transform: scale(1); } 45% { transform: scale(1.035); } 100% { transform: scale(1); } }
+  .qz-opt.is-chosen { animation: lock-pop var(--dur-slow) var(--ease-out); }
+  @keyframes result-in { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: none; } }
+  .qz-result { animation: result-in var(--dur-slow) var(--ease-out) both; }
+  @keyframes right-ring { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--success) 55%, transparent); } 100% { box-shadow: 0 0 0 14px transparent; } }
+  .qz-result.right { animation: result-in var(--dur-slow) var(--ease-out) both, right-ring 700ms var(--ease-out) 120ms 1 both; }
+
+  /* Progress bars glide. */
+  .progress > div { transition: transform var(--dur-slow) var(--ease-out), width var(--dur-slow) var(--ease-out); }
+}

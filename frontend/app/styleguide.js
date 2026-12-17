@@ -77,6 +77,8 @@
       <div class="tip"><strong>Tip.</strong> Press the Space bar to flip a flashcard.</div>
       <div class="privacy-note">Your file is sent to the AI service only to write this case.</div></div>`;
 
+    const small = `<div class="stack"><div class="cluster"><button class="btn ghost" data-tip="Opens the live quiz for this case">Start quiz</button><button class="btn ghost" data-tip="Shown on hover or keyboard focus" data-tip-below>Hint below</button></div>
+      <div class="cluster"><span class="initials sm" aria-hidden="true">AK</span><span class="initials" aria-hidden="true">PR</span><span class="initials lg" aria-hidden="true" style="--av: var(--info-fg)">SM</span><span class="initials-row" role="img" aria-label="Three students"><span class="initials" style="--av: var(--success-fg)">AB</span><span class="initials">CD</span><span class="initials" style="--av: var(--info-fg)">EF</span></span></div></div>`;
     const lists = `<div class="grid-auto" style="--min:320px">
       <div class="card"><div class="case-item"><div><a href="#/styleguide">Quick commerce in India</a><div class="small muted">Retail · 4 pages</div></div>${UI.badge("ready", "Ready")}</div>
         <div class="case-item"><div><a href="#/styleguide">Green hydrogen pricing</a><div class="small muted">Energy · writing</div></div>${UI.badge("running", "Writing")}</div>
@@ -103,6 +105,7 @@
       ${sec("progress", "Progress and loading", progress)}
       ${sec("table", "Table", table)}
       ${sec("feedback", "Callouts and notes", feedback)}
+      ${sec("small", "Tooltip and initials badge", small, "A tooltip repeats the control\u2019s own label; it is never the only place a meaning lives.")}
       ${sec("lists", "Lists, empty state, skeleton, details", lists)}
       ${sec("overlays", "Dialog, toast, live region", overlays)}
     </div>`;

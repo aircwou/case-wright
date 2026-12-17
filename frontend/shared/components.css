@@ -381,3 +381,23 @@ dialog.modal-card:not([open]) { display: none; }
   .segmented { display: flex; }
   .segmented > button, .segmented > label { min-width: 0; padding-inline: var(--sp-2); gap: 4px; }
 }
+
+/* ================================================================== tooltip and initials badge */
+/* Tooltip: a short hint on hover or keyboard focus. It repeats what the control already says in its label, so it is
+   never the only place a meaning lives (touch screens and screen readers do not get it). Add data-tip="..." to a control. */
+[data-tip] { position: relative; }
+[data-tip]::after { content: attr(data-tip); position: absolute; left: 50%; bottom: calc(100% + 8px); z-index: var(--z-dropdown); width: max-content; max-width: min(260px, 80vw); padding: 6px 10px;
+  border-radius: var(--r-sm); background: var(--surface-nav); color: var(--on-nav); box-shadow: var(--shadow-2); font: 500 var(--fs-small)/var(--lh-small) var(--font-sans); text-align: center; white-space: normal;
+  opacity: 0; transform: translate(-50%, 4px); pointer-events: none; transition: opacity var(--dur-base) var(--ease-out) 0ms, transform var(--dur-base) var(--ease-out) 0ms; }
+@media (hover: hover) { [data-tip]:hover::after { opacity: 1; transform: translate(-50%, 0); transition-delay: 350ms; } }
+[data-tip]:focus-visible::after { opacity: 1; transform: translate(-50%, 0); }
+[data-tip][data-tip-below]::after { bottom: auto; top: calc(100% + 8px); }
+@media (prefers-reduced-motion: reduce) { [data-tip]::after { transition: none; } }
+
+/* Initials badge (a person's avatar): initials in a circle. The colour comes from --av (any token), so one person keeps one colour. */
+.initials { --av: var(--brand); display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--av); color: var(--on-brand);
+  font: 600 var(--fs-small)/1 var(--font-sans); letter-spacing: .02em; text-transform: uppercase; user-select: none; }
+.initials.sm { width: 28px; height: 28px; font-size: var(--fs-caption, 12px); }
+.initials.lg { width: 52px; height: 52px; font-size: var(--fs-body); }
+.initials-row { display: inline-flex; }
+.initials-row > .initials + .initials { margin-left: -10px; box-shadow: 0 0 0 2px var(--surface-1); }

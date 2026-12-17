@@ -1,4 +1,4 @@
-/* Live quiz: list, set-up, editor, host console, projector stage and the player's phone.
+/* Live quiz: list, set-up, editor, host console and the player's phone (the projector stage is in stage.css).
    Tokens only (tokens.css). An answer is always colour + shape + letter + words; a countdown is words + a bar. */
 
 /* ------------------------------------------------------------------ answer tiles (shared) */
@@ -26,7 +26,8 @@ button.qz-opt.is-chosen:disabled { background: var(--info-bg); }
 .qz-secs { font-size: var(--fs-h2); line-height: 1; }
 .qz-clock.low { color: var(--danger); }
 .qz-bar { flex: 1 0 100%; height: 10px; margin: var(--sp-2) 0 var(--sp-4); overflow: hidden; border-radius: var(--r-pill); background: var(--surface-2); border: 1px solid var(--border-strong); }
-.qz-bar i { display: block; height: 100%; width: 100%; background: var(--text-muted); transition: width 250ms linear; }
+.qz-bar i { display: block; height: 100%; width: 100%; background: var(--text-muted); transform: scaleX(var(--p, 1)); transform-origin: left; transition: transform 250ms linear; }
+@media (prefers-reduced-motion: reduce) { .qz-bar i { transition: none; } }
 .qz-mv { display: inline-flex; align-items: center; gap: 2px; font-size: var(--fs-small); font-weight: 600; white-space: nowrap; }
 .qz-mv .icon { width: 1em; height: 1em; } .qz-mv.up { color: var(--success-fg); } .qz-mv.down { color: var(--warning-fg); }
 .qz-board { list-style: none; margin: var(--sp-3) 0; padding: 0; display: grid; gap: var(--sp-2); }
@@ -92,50 +93,3 @@ button.qz-opt.is-chosen:disabled { background: var(--info-bg); }
 .qz-verdict { display: flex; align-items: center; gap: var(--sp-3); } .qz-verdict h1 { margin: 0; } .qz-verdict .icon.lg { width: 40px; height: 40px; }
 .qz-pts { font-size: var(--fs-display); line-height: 1.1; font-weight: 800; margin: var(--sp-2) 0; }
 .qz-wait2 { text-align: center; margin-top: var(--sp-4); }
-
-/* ------------------------------------------------------------------ projector stage: dark tokens forced by quiz.js, every text 32 px or larger */
-body.quiz-screen { background: var(--surface-0); padding-left: 0; }
-body.quiz-screen #app { max-width: none; width: 100%; margin: 0; padding: 0; }
-body.quiz-screen .foot, body.quiz-screen #demoBanner { display: none; }
-.qz-stage { --st: var(--stage-text); min-height: 100vh; padding: var(--sp-5) var(--sp-6); font-size: var(--st); line-height: 1.3; color: var(--text); background: var(--surface-0); position: relative; }
-.qz-stage *:not(.icon):not(.sr-only) { font-size: inherit; }
-.qz-stage .icon { width: 1em; height: 1em; }
-.qz-stage .qz-big { margin: 0 0 var(--sp-4); font-size: var(--stage-title); line-height: 1.1; font-weight: 800; }
-.qz-stage .qz-big, .qz-stage .qz-qtext, .qz-stage .qz-code, .qz-stage .qz-count, .qz-stage .qz-secs { font-size: var(--stage-title); }
-.qz-stage .qz-kicker { font-size: var(--st); }
-.qz-stage .qz-qtop { gap: var(--sp-4); }
-.qz-stage .qz-qtext { margin: var(--sp-2) 0 var(--sp-5); font-weight: 800; line-height: 1.15; }
-.qz-stage .qz-secs { font-size: var(--stage-clock); }
-.qz-stage .qz-clock { gap: var(--sp-3); } .qz-stage .qz-clock .icon { width: .6em; height: .6em; }
-.qz-stage .qz-bar { height: 20px; margin: var(--sp-2) 0 var(--sp-4); }
-.qz-stage .qz-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); }
-.qz-stage .qz-grid.n2, .qz-stage .qz-grid.n3 { grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); }
-.qz-stage .qz-opt { min-height: 140px; padding: var(--sp-4) var(--sp-5); font-weight: 700; border-width: 5px; }
-.qz-stage .qz-shape { width: 80px; height: 80px; } .qz-stage .qz-shape .icon { width: 52px; height: 52px; }
-.qz-stage .qz-letter { color: var(--text-muted); }
-.qz-stage .qz-ok { align-items: center; }
-
-.qz-stage .qz-meter { width: 160px; height: 20px; }
-.qz-stage .qz-answered { margin-top: var(--sp-4); }
-.qz-stage .qz-expl { margin-top: var(--sp-4); }
-.qz-stage .qz-expl .icon { margin-top: 6px; }
-.qz-lobby { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-6); }
-.qz-stage .qz-code.xl { font-size: 144px; letter-spacing: .1em; }
-.qz-stage .qz-url { margin: 0; color: var(--text-muted); overflow-wrap: anywhere; }
-.qz-stage .qz-count { margin: var(--sp-3) 0 0; }
-.qz-qr.xl { width: 320px; height: 320px; }
-.qz-names { list-style: none; margin: var(--sp-5) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-3); max-height: 38vh; overflow: hidden; }
-.qz-names li { padding: 0 var(--sp-4); border: 2px solid var(--border-strong); border-radius: var(--r-pill); background: var(--surface-1); max-width: 100%; overflow-wrap: anywhere; }
-.qz-joinbar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-4); margin-top: var(--sp-5); padding-top: var(--sp-4); border-top: 2px solid var(--border-strong); color: var(--text-muted); }
-.qz-joinbar b { color: var(--text); }
-.qz-stage .qz-board.big li { padding: var(--sp-3) var(--sp-5); border-width: 2px; }
-.qz-podium { list-style: none; margin: var(--sp-5) 0; padding: 0; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: center; gap: var(--sp-4); }
-.qz-pod { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); min-width: 260px; padding: var(--sp-4) var(--sp-5); border: 4px solid var(--border-strong); border-radius: var(--r-lg); background: var(--surface-1); text-align: center; overflow-wrap: anywhere; }
-.qz-pod.p1 { min-height: 300px; border-color: var(--warning); } .qz-pod.p2 { min-height: 240px; } .qz-pod.p3 { min-height: 200px; }
-.qz-medal { display: inline-flex; align-items: center; gap: var(--sp-2); }
-.qz-stage .qz-conn { position: fixed; right: var(--sp-5); bottom: var(--sp-3); margin: 0; font-size: var(--st); }
-.qz-stage .qz-conn.off { color: var(--warning); }
-@media (prefers-reduced-motion: no-preference) { .qz-pod { animation: qz-rise var(--dur-slow) var(--ease-out) both; } .qz-opt.is-correct { animation: qz-pop var(--dur-slow) var(--ease-out); } }
-@keyframes qz-rise { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
-@keyframes qz-pop { from { transform: scale(.97); } to { transform: none; } }
-@media (prefers-reduced-motion: reduce) { .qz-bar i { transition: none; } }

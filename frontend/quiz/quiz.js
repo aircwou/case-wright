@@ -77,7 +77,9 @@ const Quiz = (() => {
       const rem = t.deadline_at - (Date.now() / 1000 + t.offset);
       tx.textContent = `${Math.max(0, Math.ceil(rem))}`;
       const bar = $("#qzBar");
-      if (bar) bar.style.width = `${Math.max(0, Math.min(100, (rem / t.limit) * 100))}%`;
+      if (bar) bar.style.setProperty("--p", Math.max(0, Math.min(1, rem / t.limit)).toFixed(3));
+      const stage = $(".qz-stage");
+      if (stage) stage.classList.toggle("low", rem <= 5);
       const box = $("#qzClock");
       if (box) { box.classList.toggle("low", rem <= 5); const w = $("#qzClockWord"); if (w) w.textContent = rem <= 0 ? "Time is up" : rem <= 5 ? "Hurry" : "seconds left"; }
       if (rem < -(t.grace + 0.2) && fired !== t.key) { fired = t.key; setTimeout(onDue, Math.random() * 600); }
@@ -85,7 +87,7 @@ const Quiz = (() => {
   }
   const timerOf = (d) => (d.timer ? { ...d.timer, offset: d.server_now - Date.now() / 1000, key: `${d.session ? d.session.q_idx : d.q_idx}:${d.timer.started_at}` } : null);
   const clockHtml = (d) => (d.timer ? `<div class="qz-clock" id="qzClock">${ico("clock")}<span class="qz-secs tnum" id="qzTime">${Math.max(0, Math.ceil(d.timer.deadline_at - d.server_now))}</span><span id="qzClockWord">seconds left</span></div>
-    <div class="qz-bar" aria-hidden="true"><i id="qzBar"></i></div>` : "");
+    <div class="qz-bar" aria-hidden="true"><i id="qzBar" style="--p:${Math.max(0, Math.min(1, (d.timer.deadline_at - d.server_now) / d.timer.limit)).toFixed(3)}"></i></div>` : "");
 
   const tile = (i, text, extra = "", cls = "") => `<${extra.tag || "div"} class="qz-opt qz-c${i} ${cls}"${extra.attrs || ""}><span class="qz-shape" aria-hidden="true">${ico(SHAPES[i])}</span><span class="qz-letter" aria-hidden="true">${LETTERS[i]}</span><span class="qz-txt">${esc(text)}</span>${extra.after ? `<span class="qz-meta">${extra.after}</span>` : ""}</${extra.tag || "div"}>`;
   const distRow = (n, total) => `<span class="qz-dist"><span class="qz-meter" aria-hidden="true"><i style="width:${total ? Math.round((n / total) * 100) : 0}%"></i></span><b class="tnum">${n}</b><span class="sr-only"> ${n === 1 ? "player" : "players"}</span></span>`;
@@ -357,48 +359,97 @@ const Quiz = (() => {
     if (STAGE.theme === null) root.removeAttribute("data-theme"); else root.setAttribute("data-theme", STAGE.theme);
     document.body.classList.remove("quiz-screen");
   }
+  /* Text length decides the size: long questions and long answers step down so everything fits, and nothing goes below 34 u. */
+  const fitQ = (t) => (t.length > 150 ? "s" : t.length > 85 ? "m" : "l");
+  const fitO = (o) => { const n = Math.max(...o.map((x) => x.length)); return n > 90 ? "xs" : n > 55 ? "s" : n > 28 ? "m" : "l"; };
+  const fmt = (n) => Number(n || 0).toLocaleString();
+  // Confetti for the final podium: 44 pieces with fixed, spread-out values (no randomness, so every room sees the same burst).
+  const confetti = () => `<div class="stg-confetti" aria-hidden="true">${Array.from({ length: 44 }, (_, i) => {
+    const x = (i * 23 + (i % 3) * 7) % 100, s = ((i * 37) % 21) - 10;
+    return `<i style="--x:${x}%;--s:${s}vw;--r:${(i % 2 ? 1 : -1) * (360 + (i * 53) % 540)}deg;--d:${(2000 + (i * 61) % 900)}ms;--t:${(2600 + (i * 97) % 1800)}ms;--cf:var(--sg-${["gold", "brand", "ok", "silver", "bronze", "warn"][i % 6]})"></i>`;
+  }).join("")}</div>`;
+  const ratio = (a, b) => (b > 0 ? Math.max(0, Math.min(1, a / b)) : 0);
+  /* One answer block. `mode` is "" while the question runs, then "correct" or "wrong" once it is revealed. */
+  const stageTile = (i, text, mode, n, of) => `<div class="qz-opt qz-c${i}${mode ? ` is-${mode}` : ""}"><span class="qz-shape" aria-hidden="true">${ico(SHAPES[i])}</span><span class="qz-letter" aria-hidden="true">${LETTERS[i]}</span><span class="qz-txt">${esc(text)}</span>${mode
+    ? `<span class="qz-meta">${mode === "correct" ? `<span class="stg-ok">${ico("check-circle")}<span>Correct</span></span>` : "<span></span>"}<span class="stg-n"><b class="tnum">${n}</b><span class="sr-only"> ${n === 1 ? "player" : "players"}</span></span></span><span class="stg-meter" aria-hidden="true"><i style="--p:${ratio(n, of).toFixed(3)}"></i></span>` : ""}</div>`;
+  /* The name wall: names that are new fade in, the rest are left alone, so a redraw never makes the whole wall flicker. */
+  function syncNames(ul, names) {
+    const want = new Set(names);
+    const have = new Map([...ul.children].map((li) => [li.textContent, li]));
+    have.forEach((li, n) => { if (!want.has(n)) li.remove(); });
+    [...names].reverse().forEach((n) => { if (!have.has(n)) { const li = document.createElement("li"); li.textContent = n; li.className = "new"; ul.prepend(li); } });
+  }
   async function viewScreen(sid, k) {
     const nav = state.nav;
     stageOn();
     window.addEventListener("hashchange", function off() { stageOff(); window.removeEventListener("hashchange", off); });
     const kq = `?k=${encodeURIComponent(k)}`;
-    let d = null, key = "", on = false;
+    let d = null, key = "", on = false, late = false, lateTimer = null;
+    /* Link status: a quiet green dot while live updates work; words only if the link has been down for a few seconds. */
+    const connInner = () => (on ? `<span class="stg-dot" aria-hidden="true"></span><span class="sr-only">Live updates on</span>` : late ? `${ico("refresh")}<span>Reconnecting…</span>` : "");
+    const conn = () => `<p class="qz-conn${!on && late ? " off" : ""}" id="qzConn" role="status">${connInner()}</p>`;
+    const setLive = (v) => {
+      on = v; clearTimeout(lateTimer); late = false;
+      if (!v) lateTimer = setTimeout(() => { late = true; paintConn(); }, 4000);
+      paintConn();
+    };
+    function paintConn() { const el = $("#qzConn"); if (el) { el.innerHTML = connInner(); el.classList.toggle("off", !on && late); } }
+    const host = () => d.join_url.replace(/\/#.*/, "").replace(/^https?:\/\//, "");
+    const joinInfo = () => `<p class="stg-join"><span>Join at <b>${esc(host())}</b></span><span>Code <b class="mono">${esc(d.code)}</b></span></p>`;
+    const answeredHtml = () => `<p class="qz-answered"><span class="stg-ans" aria-hidden="true"><i id="qzAnsBar" style="--p:${ratio(d.answered, d.players).toFixed(3)}"></i></span><span><b class="tnum" id="qzAnswered">${d.answered}</b> of <b class="tnum" id="qzOf">${d.players}</b> answered</span></p>`;
     const load = async () => { d = await pub(`/api/quiz/screen/${sid}${kq}`); if (state.nav === nav) draw(); };
-    try { await load(); } catch (e) { app.innerHTML = `<div class="qz-stage"><h1 class="qz-big">${esc(e.message)}</h1></div>`; return; }
+    try { await load(); } catch (e) { app.innerHTML = `<div class="qz-stage"><h1 class="stg-err">${esc(e.message)}</h1></div>`; return; }
     function draw() {
       const sig = [d.status, d.q_idx, d.rev].join("|"), q = d.question;
       if (sig === key) { // same screen: only the live numbers change
-        const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+        const set = (id, v) => { const el = $(id); if (el && el.textContent !== String(v)) el.textContent = v; };
         set("#qzAnswered", d.answered); set("#qzOf", d.players); set("#qzJoined", d.players);
-        if (d.status === "lobby") { const w = $("#qzNames"); if (w) w.innerHTML = d.names.map((n) => `<li>${esc(n)}</li>`).join(""); }
+        const ab = $("#qzAnsBar"); if (ab) ab.style.setProperty("--p", ratio(d.answered, d.players).toFixed(3));
+        const nm = $("#qzNames"); if (nm && d.status === "lobby") syncNames(nm, d.names || []);
         return;
       }
       key = sig;
-      let main = "";
-      const join = `<div class="qz-joinbar"><span>Join at <b>${esc(d.join_url.replace(/\/#.*/, "").replace(/^https?:\/\//, ""))}</b></span><span>Code <b class="qz-codesm">${esc(d.code)}</b></span></div>`;
+      let cls = "", main = "";
       if (d.status === "lobby") {
-        main = `<div class="qz-lobby"><div><p class="qz-kicker">${esc(d.title)}</p><h1 class="qz-big">Join the quiz</h1><div class="qz-code xl" aria-label="Join code ${esc(d.code).split("").join(" ")}">${esc(d.code)}</div>
-          <p class="qz-url">${esc(d.join_url.replace(/^https?:\/\//, ""))}</p><p class="qz-count"><b class="tnum" id="qzJoined">${d.players}</b> joined</p></div>
-          <img class="qz-qr xl" src="/api/quiz/screen/${esc(sid)}/qr.svg${kq}" width="320" height="320" alt="QR code to join the quiz"></div><ul class="qz-names" id="qzNames">${d.names.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>`;
+        cls = "st-lobby";
+        main = `<div class="lob-main"><div><p class="lob-title">${esc(d.title)}</p><h1 class="lob-h">Join on your phone</h1>
+          <p class="lob-how">Scan the code, or go to <b>${esc(d.join_url.replace(/^https?:\/\//, ""))}</b></p>
+          <div class="qz-code xl" aria-label="Join code ${esc(d.code).split("").join(" ")}">${esc(d.code)}</div></div>
+          <img class="qz-qr xl" src="/api/quiz/screen/${esc(sid)}/qr.svg${kq}" width="420" height="420" alt="QR code to join the quiz"></div>
+          <section class="lob-who" aria-label="Players who have joined"><p class="lob-count"><span><b class="tnum" id="qzJoined">${d.players}</b> joined</span><span class="wait">Waiting for your teacher to start</span></p>
+          <ul class="qz-names" id="qzNames">${(d.names || []).map((n) => `<li>${esc(n)}</li>`).join("")}</ul></section>
+          <footer class="stg-foot"><span></span>${conn()}</footer>`;
       } else if (d.status === "question" || d.status === "reveal") {
-        const rev = d.status === "reveal";
-        main = `<div class="qz-qtop"><p class="qz-kicker">Question ${q.index + 1} of ${q.total}</p>${rev ? "" : clockHtml(d)}</div><h1 class="qz-qtext">${esc(q.text)}</h1>
-          <div class="qz-grid n${q.options.length}">${q.options.map((o, i) => tile(i, o, { after: (rev && i === q.correct ? `<span class="qz-ok">${ico("check-circle")}<b>Correct</b></span>` : "") + (rev ? distRow(d.distribution[i], d.answered) : "") }, rev && i === q.correct ? "is-correct" : "")).join("")}</div>
-          ${rev ? (q.explanation ? `<p class="qz-expl">${ico("info")} ${esc(q.explanation)}</p>` : "") : `<p class="qz-answered"><b class="tnum" id="qzAnswered">${d.answered}</b> of <b class="tnum" id="qzOf">${d.players}</b> answered</p>`}${join}`;
+        const rev = d.status === "reveal", o = q.options, t = d.timer;
+        cls = rev ? "st-reveal" : "st-question";
+        main = `${!rev && t ? `<div class="qz-bar" aria-hidden="true"><i id="qzBar" style="--p:${ratio(t.deadline_at - d.server_now, t.limit).toFixed(3)}"></i></div>` : ""}
+          <header class="stg-head"><p class="stg-count">Question ${q.index + 1} of ${q.total}</p>${rev ? `<p class="stg-tag">${ico("check-circle")}<span>Answer</span></p>` : t ? `<div class="qz-clock" id="qzClock"><span class="qz-secs tnum" id="qzTime">${Math.max(0, Math.ceil(t.deadline_at - d.server_now))}</span><span id="qzClockWord">seconds left</span></div>` : ""}</header>
+          <h1 class="qz-qtext fit-${fitQ(q.text)}">${esc(q.text)}</h1>
+          <div class="qz-grid n${o.length} fit-${fitO(o)}">${o.map((x, i) => stageTile(i, x, rev ? (i === q.correct ? "correct" : "wrong") : "", rev ? d.distribution[i] : 0, d.answered)).join("")}</div>
+          ${rev && q.explanation ? `<p class="qz-expl">${ico("info")}<span>${esc(q.explanation)}</span></p>` : ""}
+          <footer class="stg-foot">${rev ? `<p class="qz-answered"><span><b class="tnum">${d.answered}</b> of <b class="tnum">${d.players}</b> answered</span></p>` : answeredHtml()}${joinInfo()}${conn()}</footer>`;
       } else if (d.status === "board") {
-        main = `<p class="qz-kicker">After question ${q.index + 1} of ${q.total}</p><h1 class="qz-big">Leaderboard</h1><ol class="qz-board big">${d.leaderboard.slice(0, 7).map((r) => `<li><span class="qz-rank tnum">${esc(ordinal(r.rank))}</span><span class="qz-pname">${esc(r.name)}</span>${moveHtml(r.moved)}<b class="tnum">${r.score}</b></li>`).join("")}</ol>`;
+        const rows = (d.leaderboard || []).slice(0, 7), top = Math.max(1, ...rows.map((r) => r.score));
+        cls = "st-board";
+        main = `<header class="stg-head"><div><h1 class="stg-title">Leaderboard</h1><p class="stg-count">After question ${q.index + 1} of ${q.total}</p></div></header>
+          <ol class="qz-board big" style="--rows:${Math.max(1, rows.length)}">${rows.map((r) => `<li style="--p:${(r.score / top).toFixed(3)}"><span class="qz-rank tnum">${esc(ordinal(r.rank))}</span><span class="qz-pname">${esc(r.name)}</span>${moveHtml(r.moved)}${r.gain ? `<span class="stg-gain tnum">+${fmt(r.gain)}</span>` : ""}<b class="tnum">${fmt(r.score)}</b></li>`).join("")}</ol>
+          <footer class="stg-foot"><span></span>${joinInfo()}${conn()}</footer>`;
       } else if (d.status === "finished") {
-        const pod = d.podium || [], place = (r) => `<li class="qz-pod p${Math.min(r.rank, 3)}"><span class="qz-medal">${ico("trophy")}<b>${esc(ordinal(r.rank))}</b></span><span class="qz-pname">${esc(r.name)}</span><b class="tnum">${r.score}</b></li>`;
+        const pod = d.podium || [], place = (r) => `<li class="qz-pod p${Math.min(r.rank, 3)}"><span class="qz-medal">${ico("trophy")}<b>${esc(ordinal(r.rank))}</b></span><span class="qz-pname">${esc(r.name)}</span><b class="tnum">${fmt(r.score)}</b></li>`;
         const ordered = [pod.find((r) => r.rank === 2), pod.find((r) => r.rank === 1), pod.find((r) => r.rank === 3)].filter(Boolean);
-        main = `<h1 class="qz-big">${pod.length ? "Final results" : "The quiz has finished"}</h1><ol class="qz-podium">${(pod.length > 3 ? pod : ordered).map(place).join("")}</ol>
-          ${d.leaderboard && d.leaderboard.length > 3 ? `<ol class="qz-board big">${d.leaderboard.filter((r) => r.rank > 3).slice(0, 4).map((r) => `<li><span class="qz-rank tnum">${esc(ordinal(r.rank))}</span><span class="qz-pname">${esc(r.name)}</span><b class="tnum">${r.score}</b></li>`).join("")}</ol>` : ""}`;
+        const rest = (d.leaderboard || []).filter((r) => r.rank > 3).slice(0, 6);
+        cls = "st-done";
+        main = `<header class="stg-head"><h1 class="stg-title">${pod.length ? "Final results" : "The quiz has finished"}</h1></header>
+          ${pod.length ? `<ol class="qz-podium">${(pod.length > 3 ? pod : ordered).map(place).join("")}</ol>` : ""}
+          ${rest.length ? `<ul class="stg-rest">${rest.map((r) => `<li>${esc(ordinal(r.rank))} ${esc(r.name)}<b class="tnum">${fmt(r.score)}</b></li>`).join("")}</ul>` : ""}
+          <footer class="stg-foot"><span></span>${conn()}</footer>${pod.length ? confetti() : ""}`;
       }
-      app.innerHTML = `<div class="qz-stage">${main}<p class="qz-conn" id="qzConn" role="status">${connHtml(on)}</p></div>`;
+      app.innerHTML = `<div class="qz-stage ${cls}">${main}</div>`;
       if (d.status === "question") say(`Question ${q.index + 1}: ${q.text}`);
     }
     draw();
     clock(nav, () => (d.status === "question" ? timerOf(d) : null), load);
-    watch(sid, kq.replace("?k=", "?k="), load, nav, (v) => { on = v; setConn(v); }, () => d.status === "lobby" || d.status === "question");
+    watch(sid, kq, load, nav, setLive, () => d.status === "lobby" || d.status === "question");
   }
 
   /* ================================================================== a player's phone */
@@ -486,6 +537,8 @@ const Quiz = (() => {
       if (st !== "question") { chosen = null; chosenQ = -1; sent = false; note = ""; }
       $$("[data-c]").forEach((b) => (b.onclick = () => answer(+b.dataset.c, q)));
     }
+    /* The tap shows at once ("Sending…"), then "Locked in" when the server has it. A slow or lost request is tried again by
+       itself (the server takes one answer per question, so a repeat is safe) instead of un-choosing the answer. */
     async function answer(i, q) {
       if (chosen !== null) return;
       chosen = i; chosenQ = q.index; sent = false; note = ""; draw();
@@ -509,5 +562,3 @@ const Quiz = (() => {
 
   return { viewList, viewSetup, viewEdit, viewHost, viewScreen, viewPlay };
 })();
-    /* The tap shows at once ("Sending…"), then "Locked in" when the server has it. A slow or lost request is tried again by
-       itself (the server takes one answer per question, so a repeat is safe) instead of un-choosing the answer. */

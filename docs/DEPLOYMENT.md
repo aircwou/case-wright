@@ -9,7 +9,9 @@ Check the linked pages before you rely on them.
 ## Free AI models (Google AI Studio and Groq)
 
 `python -m backend.admin_cli setup-free-models` asks for both keys, adds one provider per free model and sets the
-order. Models of equal quality take turns, and one that is at its limit is skipped. The limits are written in
+order. For several keys, put one per line in `keys.txt` (ignored by Git) and add `--keys-file keys.txt`; delete the
+file afterwards. Extra keys raise the limits only if they belong to different Google projects or Groq organisations.
+Models of equal quality take turns, and one that is at its limit is skipped. The limits are written in
 `backend/ai_services/free_limits.py`; per-minute counts are kept in memory, so run one process.
 
 ## Choose a setup

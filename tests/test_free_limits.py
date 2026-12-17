@@ -1,3 +1,4 @@
+from backend import admin_cli
 from backend.ai_services import free_limits, provider_store
 
 
@@ -18,3 +19,17 @@ def test_equal_models_take_turns_and_stop_at_the_minute_limit(client):
     assert free_limits.reserve(g, 7000) is None
     assert free_limits.reserve(g, 2000)  # over 8,000 tokens a minute
     assert free_limits.reserve(cfg("x", "some-paid-model"), 10**9) is None
+
+
+def test_keys_file_adds_each_key_once(client, tmp_path, capsys):
+    keys = tmp_path / "keys.txt"
+    keys.write_text("# mine\nAIzaFirstKey0000000001\nGROQ=gsk_firstKey000000001\nAIzaFirstKey0000000001\n")
+    run = ["setup-free-models", "--keys-file", str(keys)]
+    assert admin_cli.main(run) == 0 and "Skipped 1 repeated" in capsys.readouterr().out
+    assert len(provider_store.list_providers()) == 8
+    assert admin_cli.main(run) == 0 and len(provider_store.list_providers()) == 8
+    keys.write_text("AIzaSecondKey000000002\n")
+    assert admin_cli.main(run) == 0 and len(provider_store.list_providers()) == 14
+    assert len(provider_store.chain("writing")) == 12  # both Google keys share the writing
+    keys.write_text("not-a-known-key-000000\n")
+    assert admin_cli.main(run) == 1

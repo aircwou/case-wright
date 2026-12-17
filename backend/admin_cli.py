@@ -155,29 +155,70 @@ SCREENING = ["openai/gpt-oss-20b", "openai/gpt-oss-120b", *LITE]
 HIGH_VOLUME_JOBS = ("reading", "checking", "arena")
 
 
-def setup_free_models(args) -> None:
-    """One provider entry per free model, and the order they are tried in. Safe to run again."""
-    keys = {kind: os.getenv(env) or getpass.getpass(f"{label} API key (not shown): ").strip()
-            for kind, env, label in (("gemini", "GEMINI_API_KEY", "Google AI Studio"), ("groq", "GROQ_API_KEY", "Groq"))}
-    if not all(keys.values()):
-        raise CliError("Both keys are needed.")
-    have = {(p["kind"], p["model_writing"]): p["id"] for p in provider_store.list_providers()}
-    ids = {}
-    for model in dict.fromkeys(WRITING + SCREENING):
-        kind = "groq" if "/" in model else "gemini"
-        data = {"name": model.split("/")[-1], "model_writing": model, "api_key": keys[kind], "enabled": True}
+def _kind_of(key: str) -> str:
+    if key.startswith("gsk_"):
+        return "groq"
+    if key.startswith(("AIza", "AQ.")):
+        return "gemini"
+    raise CliError(f"A key ending in {key[-4:]} is neither a Google AI Studio nor a Groq key.")
+
+
+def _read_keys(args) -> list[tuple[str, str]]:
+    """(service, key) pairs from --keys-file, else from the environment or a hidden prompt."""
+    if args.keys_file:
         try:
-            old = have.get((kind, model))
-            ids[model] = (provider_store.update_provider(old, data) if old
-                          else provider_store.create_provider({**data, "kind": kind}))["id"]
-        except ValueError as e:
-            raise CliError(str(e))
-    provider_store.set_order("writing", [ids[m] for m in WRITING])
-    provider_store.set_order("screening", [ids[m] for m in SCREENING])
+            with open(args.keys_file, encoding="utf-8-sig") as f:
+                lines = [line.strip() for line in f]
+        except OSError as e:
+            raise CliError(f"Can't read {args.keys_file}: {e.strerror}.")
+        # "KEY" or "ANY_NAME=KEY", one per line; # starts a comment line.
+        keys = [line.split("=", 1)[-1].strip().strip("\"'") for line in lines if line and not line.startswith("#")]
+    else:
+        keys = [os.getenv(env) or getpass.getpass(f"{label} API key (not shown): ").strip()
+                for env, label in (("GEMINI_API_KEY", "Google AI Studio"), ("GROQ_API_KEY", "Groq"))]
+    if not all(keys) or not keys:
+        raise CliError("No API key was given.")
+    unique = list(dict.fromkeys(keys))
+    if len(unique) < len(keys):
+        print(f"Skipped {len(keys) - len(unique)} repeated key(s).")
+    return [(_kind_of(k), k) for k in unique]
+
+
+def setup_free_models(args) -> None:
+    """One provider entry per key and free model, and the order they are tried in. Safe to run again:
+    a key that is already saved is not added twice, and saved keys are never replaced."""
+    keys = _read_keys(args)
+    wanted = {m: "groq" if "/" in m else "gemini" for m in dict.fromkeys(WRITING + SCREENING)}
+    saved = {}  # (service, model, key) -> provider id
+    for p in provider_store.list_providers():
+        if p["has_key"] and p["model_writing"] in wanted:
+            try:
+                saved[p["kind"], p["model_writing"], provider_store.config_for(p["id"]).api_key] = p["id"]
+            except crypto.SecretError:
+                print(f"Warning: the saved key of {p['name']} can't be read.")
+    added = 0
+    for kind, key in keys:
+        new = [m for m, k in wanted.items() if k == kind and (kind, m, key) not in saved]
+        if not new:
+            print(f"The {kind} key ending in {key[-4:]} is already set up.")
+        for model in new:
+            try:
+                saved[kind, model, key] = provider_store.create_provider(
+                    {"name": f"{model.split('/')[-1]} ({key[-4:]})", "kind": kind, "model_writing": model,
+                     "api_key": key})["id"]
+            except ValueError as e:
+                raise CliError(str(e))
+            added += 1
+
+    def entries(models):
+        return [pid for m in models for (kind, model, _), pid in saved.items() if model == m and kind == wanted[m]]
+
+    provider_store.set_order("writing", entries(WRITING))
+    provider_store.set_order("screening", entries(SCREENING))
     for job in settings.JOBS:
-        provider_store.set_order(job, [ids[m] for m in LITE] if job in HIGH_VOLUME_JOBS else [])
+        provider_store.set_order(job, entries(LITE) if job in HIGH_VOLUME_JOBS else [])
     security.audit("admin.cli.setup_free_models", actor=ACTOR)
-    print(f"Set up {len(ids)} free models. Any other provider is kept but no longer used.")
+    print(f"Added {added} entries. {len(saved)} free models are in use; any other provider is kept but not used.")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -194,6 +235,8 @@ def main(argv: list[str] | None = None) -> int:
         if command == "create-admin":
             p.add_argument("--name", default="")
             p.add_argument("--password-stdin", action="store_true", help="read the password from standard input")
+        if command == "setup-free-models":
+            p.add_argument("--keys-file", help="file with one API key per line (Google AI Studio or Groq)")
     args = parser.parse_args(argv)
     try:
         _check_environment(args.secret_changed)

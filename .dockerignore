@@ -1,6 +1,7 @@
 .git
 .worktrees/
 local-docs/
+keys.txt
 data/
 .env
 .env.*

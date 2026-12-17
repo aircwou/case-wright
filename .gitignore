@@ -1,6 +1,7 @@
 .env
 .env.*
 !.env.example
+keys.txt
 data/
 __pycache__/
 .venv/
@@ -13,3 +14,4 @@ local-docs/
 .neon
 node_modules/
 .claude/
+feedbacks/

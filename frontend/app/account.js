@@ -39,7 +39,14 @@ function viewSettings() {
   const dataCard = forced ? "" : `
     <section class="card narrow" aria-labelledby="s-data"><h2 id="s-data">Data and privacy</h2>
       <p>Your cases, the sources you add and your messages are stored on this server. Material you send for writing is processed by the AI services listed in the privacy notice.</p>
-      <a class="btn ghost" href="#/privacy">Read the privacy notice</a></section>
+      <div class="actions"><a class="btn ghost" href="#/privacy">Read the privacy notice</a>
+        <a class="btn ghost" href="/api/me/export" download="casewright-my-data.json">${icon("download")} Download my data</a></div>
+      <p class="small muted">A file with your profile, your cases (including the text they were made from) and their learning materials.</p></section>
+    ${m.role === "admin" ? "" : `<section class="card narrow" aria-labelledby="s-del"><h2 id="s-del">Delete my account</h2>
+      <p>This permanently deletes your account and everything in it: your cases, class games, quizzes, messages and settings. Links you shared with students stop working. It can't be undone, so download your data first if you want a copy.</p>
+      <form id="delf" novalidate><div class="callout danger" id="dele" role="alert" tabindex="-1" hidden></div>${errSummary()}
+      ${pwField("dp", "Your password")}
+      <div class="actions"><button class="btn danger" id="delb">Delete my account and all my data</button></div></form></section>`}
     ${m.role === "admin" ? `<section class="card narrow" aria-labelledby="s-admin"><h2 id="s-admin">Administration</h2><p class="muted">AI providers, users, invitations and limits. You will be asked to sign in again with a two-factor code.</p><a class="btn ghost" href="/admin">Open the admin panel</a></section>` : ""}`;
   app.innerHTML = `${hero(forced ? "Choose a new password" : "Settings")}${sections}
     <section class="card narrow" aria-labelledby="s-pw"><h2 id="s-pw">${forced ? "Choose your own password" : "Password"}</h2>
@@ -69,6 +76,16 @@ function viewSettings() {
     };
     $$("input[name=theme]").forEach((r) => (r.onchange = () => { window.setTheme?.(r.value); window.Shell?.markTheme?.(); saved("look-ok", `Appearance set to ${THEMES.find((t) => t[0] === r.value)[2].toLowerCase()}.`); }));
   }
+  if (!forced && $("#delf")) $("#delf").onsubmit = async (e) => {
+    e.preventDefault(); formError("", "dele");
+    if (!validateForm([["dp", (v) => (v ? "" : "Enter your password to confirm.")]])) return;
+    if (!confirm("Delete your account and all your data for good? This can't be undone.")) return;
+    const b = $("#delb"); busy(b, true, "Deleting…");
+    try {
+      await api("/api/me/delete", { method: "POST", json: { password: $("#dp").value } });
+      state.me = null; state.wizard = null; location.hash = "#/login"; setTimeout(() => toast("Your account and data were deleted."), 300);
+    } catch (err) { formError(err.message, "dele"); busy(b, false); }
+  };
   $("#pwf").onsubmit = async (e) => {
     e.preventDefault(); formError("", "pwe");
     if (!validateForm([["pc", (v) => (v ? "" : forced ? "Enter the temporary password you were given." : "Enter your current password.")],

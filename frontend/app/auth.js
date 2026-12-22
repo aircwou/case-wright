@@ -23,7 +23,7 @@ function viewLogin() {
     <div class="field"><label for="em">Email</label><input id="em" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" aria-describedby="em-err">${errSlot("em")}</div>
     ${pwField("pw", "Password")}
     <button class="btn block">Sign in</button></form>
-    <p class="muted small auth-note">Forgot your password? Ask your administrator for a temporary one.</p>
+    <p class="muted small auth-note"><a href="#/forgot">Forgot your password?</a></p>
     ${state.status.registration === "closed" ? `<p class="muted auth-note">New accounts are not open. Ask your administrator.</p>` : `<p class="muted auth-note">New here? <a href="#/register">Create an account</a></p>`}`);
   $("#f").onsubmit = async (e) => {
     e.preventDefault(); formError("");
@@ -68,6 +68,53 @@ async function viewRegister(code) {
     try {
       await api("/api/auth/register", { method: "POST", json: body });
       state.me = null; location.hash = "#/"; setTimeout(() => toast("Welcome to Casewright!"), 300);
+    } catch (err) { formError(err.message); busy(b, false); }
+  };
+}
+
+async function viewForgot() {
+  const nav = state.nav;
+  await loadStatus();
+  if (nav !== state.nav) return;
+  const canEmail = !!state.status.email;
+  app.innerHTML = authShell(`<h1>Forgot your password?</h1>
+    ${canEmail ? `<p>Enter the email address you signed up with. If an account uses it, we will email you a link to choose a new password. The link works for 30 minutes.</p>
+    <form id="f" novalidate>${errSummary()}${formErrorBox()}
+    <div class="field"><label for="em">Email</label><input id="em" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" aria-describedby="em-err">${errSlot("em")}</div>
+    <button class="btn block">Email me a link</button></form>
+    <div id="sent" role="status" tabindex="-1" hidden></div>`
+    : `<div class="callout"><div>Password reset by email isn't set up on this server. Please contact your administrator: they can give you a temporary password.</div></div>`}
+    <p class="muted auth-note"><a href="#/login">Back to sign in</a></p>`);
+  if (!canEmail) return;
+  $("#f").onsubmit = async (e) => {
+    e.preventDefault(); formError("");
+    if (!validateForm([["em", (v) => (!v ? "Enter your email address." : !mailish(v) ? "Enter an email address like name@university.edu." : "")]])) return;
+    const b = $("#f button.btn"); busy(b, true, "Sending…");
+    try {
+      await api("/api/auth/forgot", { method: "POST", json: { email: $("#em").value.trim() } });
+      $("#f").hidden = true;
+      const done = $("#sent"); done.hidden = false;
+      done.innerHTML = `<div class="callout">${icon("check-circle")}<div><b>Check your email.</b> If an account uses that address, a link to choose a new password is on its way. It can take a few minutes; look in your spam folder too.</div></div>`;
+      done.focus();
+    } catch (err) { formError(err.message); busy(b, false); }
+  };
+}
+
+function viewReset(token) {
+  app.innerHTML = authShell(`<h1>Choose a new password</h1>
+    <form id="f" novalidate>${errSummary()}${formErrorBox()}
+    ${pwField("pw", "New password", { auto: "new-password", hint: "(at least 8 characters, not a common one)", min: 8 })}
+    ${pwField("pr", "New password again", { auto: "new-password", min: 8 })}
+    <button class="btn block">Save new password</button></form>
+    <p class="muted auth-note"><a href="#/forgot">Ask for a new link</a> · <a href="#/login">Back to sign in</a></p>`);
+  $("#f").onsubmit = async (e) => {
+    e.preventDefault(); formError("");
+    if (!validateForm([["pw", (v) => (v.length < 8 ? "Choose a password of at least 8 characters." : "")],
+      ["pr", (v) => (v !== $("#pw").value.trim() ? "The two passwords don't match. Type the same password again." : "")]])) return;
+    const b = $("#f button.btn"); busy(b, true, "Saving…");
+    try {
+      await api("/api/auth/reset", { method: "POST", json: { token, password: $("#pw").value } });
+      location.hash = "#/login"; setTimeout(() => toast("Password changed. Sign in with your new password."), 300);
     } catch (err) { formError(err.message); busy(b, false); }
   };
 }

@@ -136,3 +136,28 @@ def send_temporary_password(to: str, password: str, sign_in_url: str) -> bool:
             f"Sign in at {sign_in_url} with this password. You will be asked to choose a new one straight away.\n\n"
             "If you did not expect this, tell your administrator.")
     return send_email(to, "Your temporary Casewright password", text)
+
+
+def send_password_reset(to: str, link: str, minutes: int) -> bool:
+    text = ("Someone asked to reset the password for your Casewright account. If that was you, choose a new "
+            f"password here:\n{link}\n\n"
+            f"The link works once and expires in {minutes} minutes. If you did not ask for this, ignore this email: "
+            "your password has not changed.")
+    return send_email(to, "Reset your Casewright password", text)
+
+
+def send_welcome(to: str, name: str, link: str) -> bool:
+    text = (f"Welcome to Casewright, {_one_line(name) or 'and thank you for joining'}.\n\n"
+            "Casewright turns an article, a file or your own idea into a teaching case with a teaching note. "
+            "It takes a few minutes, and you can close the page while it works.\n\n"
+            f"Write your first case:\n{link}\n\n"
+            "You can turn these emails off any time in Settings.")
+    return send_email(to, "Welcome to Casewright", text)
+
+
+def send_share_reminder(user: dict, title: str, link: str) -> None:
+    title = _one_line(title)[:120]
+    text = (f"Your case \"{title}\" is ready but you have not shared it with students yet.\n\n"
+            f"Open it, check it over and get a student link:\n{link}\n\n"
+            "You can turn these emails off any time in Settings.")
+    notify(user, f"Ready to share: {title}", text, link=link.replace(config.BASE_URL, "", 1).lstrip("/"))

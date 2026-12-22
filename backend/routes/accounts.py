@@ -2,10 +2,12 @@
 import re
 from typing import Annotated
 
-from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, Header, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from ..accounts import auth, invites
+from ..accounts import auth, invites, lifecycle, resets
+from ..cases import case_store
 from .. import config
 from ..core import db, mailer, settings
 from ..web import limits, security
@@ -61,7 +63,7 @@ def _check_new_password(password: str, email: str) -> None:
 
 
 @router.post("/api/auth/register")
-def register(body: RegisterIn, request: Request, resp: Response):
+def register(body: RegisterIn, request: Request, resp: Response, background: BackgroundTasks):
     email = auth.normalise_email(body.email)  # "" if it holds control characters
     security.rate_limit(f"register:ip:{security.ip_key(request)}", 10, 3600)
     if email:
@@ -96,6 +98,7 @@ def register(body: RegisterIn, request: Request, resp: Response):
     except db.IntegrityError:
         raise HTTPException(400, CANNOT_REGISTER)
     _set_cookie(resp, auth.create_session(uid))
+    background.add_task(lifecycle.welcome, uid)
     return {"ok": True}
 
 
@@ -150,6 +153,46 @@ def change_password(body: PasswordIn, request: Request, user=Depends(auth.curren
     return {"ok": True}
 
 
+class ForgotIn(BaseModel):
+    email: limits.LoginEmailStr
+
+
+class ResetIn(BaseModel):
+    token: Annotated[str, Field(max_length=200)]
+    password: limits.NewPasswordStr
+
+
+# The same answer whether or not the address has an account.
+FORGOT_REPLY = {"ok": True, "message": "If an account uses that address, we have emailed it a link to choose a new password."}
+BAD_RESET_LINK = "This reset link has expired or was already used. Please ask for a new one."
+
+
+@router.post("/api/auth/forgot")
+def forgot_password(body: ForgotIn, request: Request, background: BackgroundTasks):
+    email = auth.normalise_email(body.email)
+    security.rate_limit(f"forgot:ip:{security.ip_key(request)}", 10, 3600)
+    security.rate_limit(f"forgot:email:{email}", 3, 3600)  # counts every address alike, so it shows nothing
+    # Everything else runs after the reply, so an address with an account and one without answer alike and as fast.
+    if email:
+        background.add_task(resets.send_reset_email, email)
+    return FORGOT_REPLY
+
+
+@router.post("/api/auth/reset")
+def reset_password(body: ResetIn, request: Request):
+    security.rate_limit(f"reset:ip:{security.ip_key(request)}", 20, 900)
+    u = resets.peek(body.token)
+    if not u:
+        raise HTTPException(400, BAD_RESET_LINK)
+    _check_new_password(body.password, u["email"])  # before the link is used up, so a weak choice can be corrected
+    u = resets.claim(body.token)
+    if not u:
+        raise HTTPException(400, BAD_RESET_LINK)
+    auth.set_password(u["id"], body.password)  # also ends every session. Accounts with two-factor still need it to open the admin panel
+    db.ex("DELETE FROM password_resets WHERE user_id=?", (u["id"],))
+    return {"ok": True}
+
+
 @router.get("/api/me")
 def me(user=Depends(auth.current_user)):
     unread = db.q1("SELECT COUNT(*) n FROM notifications WHERE user_id=? AND read=0", (user["id"],))["n"]
@@ -166,4 +209,51 @@ class ProfileIn(BaseModel):
 def update_me(body: ProfileIn, user=Depends(auth.current_user)):
     for k, v in body.model_dump(exclude_none=True).items():
         db.ex(f"UPDATE users SET {k}=? WHERE id=?", (int(v) if isinstance(v, bool) else v, user["id"]))
+    return {"ok": True}
+
+
+# ---- your data: a copy of it, and deleting the account
+
+@router.get("/api/me/export")
+def export_my_data(user=Depends(auth.current_user)):
+    """Everything the person has put in: profile, cases (with their source text) and learning materials.
+    No password hash, session, two-factor secret or other person's data."""
+    profile = db.q1("SELECT id,email,name,institution,email_alerts,role,created_at FROM users WHERE id=?", (user["id"],))
+    cases = []
+    for c in db.q("SELECT * FROM cases WHERE user_id=? ORDER BY created_at", (user["id"],)):
+        mats = db.q("SELECT kind,status,content_json FROM case_materials WHERE case_id=? ORDER BY kind", (c["id"],))
+        ctx = db.loads(c["context_json"], {})
+        cases.append({"id": c["id"], "title": c["title"], "status": c["status"], "created_at": c["created_at"],
+                      "source_kind": c["source_kind"], "source_text": c["source_text"],
+                      "context": {k: v for k, v in ctx.items() if not k.startswith("_")} if isinstance(ctx, dict) else ctx,
+                      "package": db.loads(c["package_json"]),
+                      "materials": {m["kind"]: db.loads(m["content_json"]) for m in mats if m["content_json"]}})
+    body = {"exported_at": db.now(), "profile": profile, "cases": cases}
+    return JSONResponse(body, headers={"Content-Disposition": 'attachment; filename="casewright-my-data.json"',
+                                       "Cache-Control": "no-store"})
+
+
+class DeleteAccountIn(BaseModel):
+    password: Annotated[str, Field(max_length=200)]
+
+
+@router.post("/api/me/delete")
+def delete_my_account(body: DeleteAccountIn, request: Request, resp: Response, user=Depends(auth.current_user)):
+    security.rate_limit(f"delete-account:ip:{security.ip_key(request)}", 30, 900)
+    security.rate_limit(f"delete-account:user:{user['id']}", 5, 900)
+    row = db.q1("SELECT password_hash, role FROM users WHERE id=?", (user["id"],))
+    if not row or not auth.verify_password(body.password, row["password_hash"]):
+        raise HTTPException(400, "Your password is not correct.")
+    if row["role"] == "admin":
+        raise HTTPException(400, "An administrator account can't be deleted here. Ask another administrator, "
+                                 "or use the command line tool.")
+    uid = user["id"]
+    for c in db.q("SELECT id FROM cases WHERE user_id=?", (uid,)):
+        case_store.delete(c["id"])  # the case, its games, quizzes, versions and materials
+    with db.tx():
+        for tbl in ("sessions", "watchlists", "events", "notifications", "arena_presets", "usage", "password_resets"):
+            db.ex(f"DELETE FROM {tbl} WHERE user_id=?", (uid,))
+        db.ex("DELETE FROM users WHERE id=?", (uid,))
+    security.audit("account.deleted_by_owner", target=uid)  # the id only: the address is gone with the account
+    resp.delete_cookie("cw_session")
     return {"ok": True}

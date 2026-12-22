@@ -23,7 +23,7 @@ from ..accounts import auth
 from .. import config
 from ..core import db, settings
 from ..cases import evidence
-from ..web import security
+from ..web import limits, security
 from ..live.arena import MODES
 from .access import own_case as _own_case
 from ..live.arena_session import (
@@ -258,6 +258,16 @@ def approve_score(sid: str, score_id: str, body: ApproveIn, user=Depends(auth.cu
 @router.post("/api/arena/sessions/{sid}/override")
 def override_score(sid: str, body: OverrideIn, user=Depends(auth.current_user)):
     return arena_host.override_score(sid, body, user)
+
+
+@router.post("/api/arena/sessions/{sid}/gallery")
+def team_gallery(sid: str, body: limits.GalleryIn, user=Depends(auth.current_user)):
+    return arena_host.set_gallery(sid, body.on, user)
+
+
+@router.post("/api/arena/sessions/{sid}/teams/{tid}/fun")
+def team_fun(sid: str, tid: str, body: limits.FunIn, user=Depends(auth.current_user)):
+    return arena_host.set_fun(sid, tid, body, user)
 
 
 @router.post("/api/arena/sessions/{sid}/bonus")

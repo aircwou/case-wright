@@ -262,11 +262,12 @@ const Quiz = (() => {
     const primary = () => ({ lobby: ["start", "play", "Start the quiz", d.players < 1], question: ["reveal", "check-circle", "Show the answer"], reveal: ["leaderboard", "bar-chart", "Show the leaderboard"],
       board: ["next", "arrow-right", last() ? "Finish and show the podium" : "Next question"] }[d.status]);
     function playersHtml() {
-      return d.players_list && d.players_list.length ? `<ul class="qz-players">${d.players_list.map((p) => `<li><span class="qz-pname">${esc(p.name)}</span>${d.status === "lobby" ? "" : `<span class="tnum small muted">${p.score} points</span>`}${d.status === "question" ? `<span class="small ${p.answered ? "" : "muted"}">${ico(p.answered ? "check" : "clock")} ${p.answered ? "Answered" : "Waiting"}</span>` : ""}
+      return d.players_list && d.players_list.length ? `<ul class="qz-players">${d.players_list.map((p) => `<li><span class="qz-pname">${esc(p.name)}${p.shown && p.shown !== p.name ? ` <span class="muted small">shown as ${esc(p.shown)}</span>` : ""}${Fun.badge(p.fun)}${Fun.chip(p)}</span>${d.status === "lobby" ? "" : `<span class="tnum small muted">${p.score} points</span>`}${d.status === "question" ? `<span class="small ${p.answered ? "" : "muted"}">${ico(p.answered ? "check" : "clock")} ${p.answered ? "Answered" : "Waiting"}</span>` : ""}
+        ${Fun.on() ? `<button class="btn quiet small" type="button" data-fun="${esc(p.id)}" aria-label="Roast ${esc(p.name)}">😏 Roast</button>` : ""}
         <button class="btn quiet danger small" type="button" data-rm="${esc(p.id)}" aria-label="Remove ${esc(p.name)}">${ico("x")}</button></li>`).join("")}</ul>` : `<p class="muted">Nobody has joined yet.</p>`;
     }
     function boardHtml(rows) {
-      return `<ol class="qz-board">${rows.slice(0, 10).map((r) => `<li><span class="qz-rank tnum">${esc(ordinal(r.rank))}</span><span class="qz-pname">${esc(r.name)}</span>${moveHtml(r.moved)}<b class="tnum">${r.score}</b></li>`).join("")}</ol>`;
+      return `<ol class="qz-board">${rows.slice(0, 10).map((r) => `<li><span class="qz-rank tnum">${esc(ordinal(r.rank))}</span><span class="qz-pname">${esc(r.name)}${Fun.badge(r.fun)}</span>${moveHtml(r.moved)}<b class="tnum">${r.score}</b></li>`).join("")}</ol>`;
     }
     function draw() {
       const q = d.question, p = primary();
@@ -279,7 +280,7 @@ const Quiz = (() => {
         body = `<section class="card qz-join" aria-labelledby="h-join"><div><h2 id="h-join">Students join with this code</h2><div class="qz-code" aria-label="Join code ${esc(d.code).split("").join(" ")}">${esc(d.code)}</div>
           <p class="small muted">Students scan the QR code, or go to <b>${esc(d.join_url.replace(/\/#.*/, ""))}/#/quiz-play</b> and type the code. Direct link: <a href="${esc(d.join_url)}" target="_blank" rel="noopener">${esc(d.join_url)}</a></p></div>
           <img class="qz-qr" src="/api/quiz/sessions/${esc(sid)}/qr.svg" width="200" height="200" alt="QR code to join the quiz"></section>
-          <section class="card" aria-labelledby="h-pl"><h2 id="h-pl">Players: <span id="qzJoined" class="tnum">${d.players}</span> of ${d.max_players}</h2><div id="qzPlayers">${playersHtml()}</div></section>`;
+          <section class="card" aria-labelledby="h-pl"><h2 id="h-pl">Players: <span id="qzJoined" class="tnum">${d.players}</span> of ${d.max_players}</h2>${Fun.toggle(d.fun_gallery)}<div id="qzPlayers">${playersHtml()}</div></section>`;
       } else if (shown("question") || shown("reveal")) {
         body = `<section class="card" aria-labelledby="h-q"><p class="arena-kicker">Question ${q.index + 1} of ${q.total}</p><h2 id="h-q" class="qz-qtext">${esc(q.text)}</h2>
           ${shown("question") ? `<div class="qz-hostclock">${clockHtml(d)}</div>` : ""}
@@ -314,6 +315,12 @@ const Quiz = (() => {
       const n = $("#qzNext"); if (n) n.onclick = () => act("next");
       const s = $("#qzSkip"); if (s) s.onclick = () => act("skip");
       const e = $("#qzEnd"); if (e) e.onclick = endQuiz;
+      Fun.wireGallery(`/api/quiz/sessions/${sid}/gallery`, api, refresh);
+      const fo = $("#funOn"); if (fo) fo.onchange = () => { Fun.set(fo.checked); listSig = ""; const box = $("#qzPlayers"); if (box) { box.innerHTML = playersHtml(); wire(); } };
+      $$("[data-fun]").forEach((b) => (b.onclick = () => {
+        const p = d.players_list.find((x) => x.id === b.dataset.fun); if (!p) return;
+        Fun.menu({ name: p.name, shown: p.shown, fun: p.fun, url: `/api/quiz/sessions/${sid}/players/${p.id}/fun`, api, done: refresh });
+      }));
       $$("[data-rm]").forEach((b) => (b.onclick = async () => { try { await api(`/api/quiz/sessions/${sid}/players/${b.dataset.rm}`, { method: "DELETE" }); announce("Player removed."); refresh(); } catch (er) { toast(er.message, true); } }));
     }
     let said = "";
@@ -329,7 +336,7 @@ const Quiz = (() => {
       if (changed) { phaseSay(); draw(); return; }
       const set = (id, v) => { const el = $(id); if (el && el.textContent !== String(v)) el.textContent = v; };
       set("#qzAnswered", d.answered); set("#qzOf", d.players); set("#qzJoined", d.players);
-      const sig = (d.players_list || []).map((p) => p.id + p.answered).join();
+      const sig = (d.players_list || []).map((p) => p.id + p.answered + (p.shown || "") + (p.fun ? p.fun.stamp : "") + (p.suggest ? 1 : 0)).join() + Fun.on();
       if (sig !== listSig && $("#qzPlayers") && !$("#qzPlayers").contains(document.activeElement)) { listSig = sig; $("#qzPlayers").innerHTML = playersHtml(); wire(); }
       const mm = $("#qzMain"); if (mm && d.status === "lobby") mm.disabled = d.players < 1;
     }
@@ -375,7 +382,7 @@ const Quiz = (() => {
   /* The name wall: names that are new fade in, the rest are left alone, so a redraw never makes the whole wall flicker. */
   function syncNames(ul, names) {
     const want = new Set(names);
-    const have = new Map([...ul.children].map((li) => [li.textContent, li]));
+    const have = new Map([...ul.children].map((li) => [li.firstChild ? li.firstChild.textContent : "", li]));
     have.forEach((li, n) => { if (!want.has(n)) li.remove(); });
     [...names].reverse().forEach((n) => { if (!have.has(n)) { const li = document.createElement("li"); li.textContent = n; li.className = "new"; ul.prepend(li); } });
   }
@@ -400,12 +407,13 @@ const Quiz = (() => {
     const load = async () => { d = await pub(`/api/quiz/screen/${sid}${kq}`); if (state.nav === nav) draw(); };
     try { await load(); } catch (e) { app.innerHTML = `<div class="qz-stage"><h1 class="stg-err">${esc(e.message)}</h1></div>`; return; }
     function draw() {
+      Fun.showCard(d.card); Fun.showGallery(d.gallery);
       const sig = [d.status, d.q_idx, d.rev].join("|"), q = d.question;
       if (sig === key) { // same screen: only the live numbers change
         const set = (id, v) => { const el = $(id); if (el && el.textContent !== String(v)) el.textContent = v; };
         set("#qzAnswered", d.answered); set("#qzOf", d.players); set("#qzJoined", d.players);
         const ab = $("#qzAnsBar"); if (ab) ab.style.setProperty("--p", ratio(d.answered, d.players).toFixed(3));
-        const nm = $("#qzNames"); if (nm && d.status === "lobby") syncNames(nm, d.names || []);
+        const nm = $("#qzNames"); if (nm && d.status === "lobby") { syncNames(nm, d.names || []); Fun.markWall(nm, d.marks); }
         return;
       }
       key = sig;
@@ -432,10 +440,10 @@ const Quiz = (() => {
         const rows = (d.leaderboard || []).slice(0, 7), top = Math.max(1, ...rows.map((r) => r.score));
         cls = "st-board";
         main = `<header class="stg-head"><div><h1 class="stg-title">Leaderboard</h1><p class="stg-count">After question ${q.index + 1} of ${q.total}</p></div></header>
-          <ol class="qz-board big" style="--rows:${Math.max(1, rows.length)}">${rows.map((r) => `<li style="--p:${(r.score / top).toFixed(3)}"><span class="qz-rank tnum">${esc(ordinal(r.rank))}</span><span class="qz-pname">${esc(r.name)}</span>${moveHtml(r.moved)}${r.gain ? `<span class="stg-gain tnum">+${fmt(r.gain)}</span>` : ""}<b class="tnum">${fmt(r.score)}</b></li>`).join("")}</ol>
+          <ol class="qz-board big" style="--rows:${Math.max(1, rows.length)}">${rows.map((r) => `<li style="--p:${(r.score / top).toFixed(3)}"><span class="qz-rank tnum">${esc(ordinal(r.rank))}</span><span class="qz-pname">${esc(r.name)}${Fun.badge(r.fun)}</span>${moveHtml(r.moved)}${r.gain ? `<span class="stg-gain tnum">+${fmt(r.gain)}</span>` : ""}<b class="tnum">${fmt(r.score)}</b></li>`).join("")}</ol>
           <footer class="stg-foot"><span></span>${joinInfo()}${conn()}</footer>`;
       } else if (d.status === "finished") {
-        const pod = d.podium || [], place = (r) => `<li class="qz-pod p${Math.min(r.rank, 3)}"><span class="qz-medal">${ico("trophy")}<b>${esc(ordinal(r.rank))}</b></span><span class="qz-pname">${esc(r.name)}</span><b class="tnum">${fmt(r.score)}</b></li>`;
+        const pod = d.podium || [], place = (r) => `<li class="qz-pod p${Math.min(r.rank, 3)}"><span class="qz-medal">${ico("trophy")}<b>${esc(ordinal(r.rank))}</b></span><span class="qz-pname">${esc(r.name)}${Fun.badge(r.fun)}</span><b class="tnum">${fmt(r.score)}</b></li>`;
         const ordered = [pod.find((r) => r.rank === 2), pod.find((r) => r.rank === 1), pod.find((r) => r.rank === 3)].filter(Boolean);
         const rest = (d.leaderboard || []).filter((r) => r.rank > 3).slice(0, 6);
         cls = "st-done";
@@ -445,6 +453,7 @@ const Quiz = (() => {
           <footer class="stg-foot"><span></span>${conn()}</footer>${pod.length ? confetti() : ""}`;
       }
       app.innerHTML = `<div class="qz-stage ${cls}">${main}</div>`;
+      Fun.markWall($("#qzNames"), d.marks);
       if (d.status === "question") say(`Question ${q.index + 1}: ${q.text}`);
     }
     draw();
@@ -501,12 +510,14 @@ const Quiz = (() => {
       draw();
     };
     function header() { return `<header class="qz-phead"><span class="qz-who">${ico("user")}<b>${esc(d.player.name)}</b></span><span class="tnum"><b>${d.player.score}</b> points</span></header><p class="qz-offline" id="qzOffline" role="status" hidden>${ico("alert-triangle")} Connection lost. Trying again…</p>`; }
+    let saidNote = "";
     function draw() {
       const s = d.session, q = d.question, r = d.result, st = s.status;
       const sig = [st, s.q_idx, d.my_choice, chosen, sent, note, r ? 1 : 0, s.rev].join("|");
       if (sig === key) { const t = $("#qzPlayersN"); if (t) t.textContent = plural(d.players, "player"); return; }
       const newQ = !key.startsWith(`${st}|${s.q_idx}|`) ;
       key = sig;
+      if (note !== saidNote) { saidNote = note; if (note) say(note); }   // the status line below is not live, so a message is read out once
       let main = "";
       if (st === "lobby") {
         main = `<div class="qz-msg">${ico("users", "lg")}<h1>You're in</h1><p>Look at the classroom screen. The quiz starts when your teacher is ready.</p><p class="muted" id="qzPlayersN">${plural(d.players, "player")}</p></div>`;
@@ -516,7 +527,7 @@ const Quiz = (() => {
         const done = chosen !== null;
         main = `<div class="qz-qtop"><p class="qz-kicker">Question ${q.index + 1} of ${q.total}</p>${clockHtml(d)}</div><h1 class="qz-qtext">${esc(q.text)}</h1>
           <div class="qz-answers" role="group" aria-label="Answers">${q.options.map((o, i) => tile(i, o, { tag: "button", attrs: ` type="button" data-c="${i}" aria-pressed="${chosen === i}"${done ? " disabled" : ""}`, after: chosen === i ? `<span class="qz-ok">${ico("lock")}<b>${sent ? "Locked in" : note ? "Too late" : "Sending…"}</b></span>` : "" }, chosen === i ? "is-chosen" : "")).join("")}</div>
-          <p class="qz-status" id="qzStatus" role="status">${done ? (sent ? `${ico("lock")} Answer locked in. Waiting for everyone else.` : esc(note) || `${ico("refresh")} Sending your answer…`) : esc(note)}</p>`;
+          <p class="qz-status" id="qzStatus">${done ? (sent ? `${ico("lock")} Answer locked in. Waiting for everyone else.` : esc(note) || `${ico("refresh")} Sending your answer…`) : esc(note)}</p>`;
         if (newQ) say(`Question ${q.index + 1} of ${q.total}. ${q.text}`);
       } else if ((st === "reveal" || st === "board") && q && r) {
         const word = !r.answered ? "No answer" : r.correct ? "Correct" : "Incorrect", icn = !r.answered ? "clock" : r.correct ? "check-circle" : "x";
@@ -524,13 +535,13 @@ const Quiz = (() => {
           ${r.streak > 1 ? `<p>${ico("activity")} ${r.streak} correct in a row</p>` : ""}
           <p class="qz-rankline">${d.player.rank ? `You are ${ordinal(d.player.rank)} of ${plural(d.players, "player")}` : ""} ${moveHtml(r.moved)}</p>
           ${!r.correct ? `<p class="qz-corr"><b>Correct answer:</b> ${LETTERS[q.correct]}. ${esc(q.options[q.correct])}</p>` : ""}${q.explanation ? `<p class="qz-expl">${ico("info")} ${esc(q.explanation)}</p>` : ""}</div>
-          ${st === "board" && d.leaderboard ? `<ol class="qz-board">${d.leaderboard.map((x) => `<li><span class="qz-rank tnum">${esc(ordinal(x.rank))}</span><span class="qz-pname">${esc(x.name)}</span><b class="tnum">${x.score}</b></li>`).join("")}</ol>` : ""}
+          ${st === "board" && d.leaderboard ? `<ol class="qz-board">${d.leaderboard.map((x) => `<li><span class="qz-rank tnum">${esc(ordinal(x.rank))}</span><span class="qz-pname">${esc(x.name)}${Fun.badge(x.fun)}</span><b class="tnum">${x.score}</b></li>`).join("")}</ol>` : ""}
           <p class="muted qz-wait2">Waiting for the next question.</p>`;
         if (newQ) say(`${word}. ${r.correct ? `${r.points} points. ` : ""}${d.player.rank ? `You are ${ordinal(d.player.rank)}.` : ""}`);
       } else if (st === "finished") {
         const f = d.final;
         main = `<div class="qz-result"><div class="qz-verdict">${ico("trophy", "lg")}<h1>${d.player.rank ? `You finished ${ordinal(d.player.rank)}` : "The quiz is over"}</h1></div><p class="qz-pts tnum">${d.player.score} points</p><p>${f.correct} of ${f.of} correct</p>
-          <ol class="qz-board">${f.podium.map((x) => `<li><span class="qz-rank tnum">${esc(ordinal(x.rank))}</span><span class="qz-pname">${esc(x.name)}</span><b class="tnum">${x.score}</b></li>`).join("")}</ol><p class="muted">Thanks for playing. Ask your teacher for a new code to play again.</p></div>`;
+          <ol class="qz-board">${f.podium.map((x) => `<li><span class="qz-rank tnum">${esc(ordinal(x.rank))}</span><span class="qz-pname">${esc(x.name)}${Fun.badge(x.fun)}</span><b class="tnum">${x.score}</b></li>`).join("")}</ol><p class="muted">Thanks for playing. Ask your teacher for a new code to play again.</p></div>`;
         if (newQ) say(`The quiz is over. You finished ${d.player.rank ? ordinal(d.player.rank) : ""} with ${d.player.score} points.`);
       } else main = `<div class="qz-msg"><h1>Waiting</h1><p>The quiz will continue in a moment.</p></div>`;
       app.innerHTML = `<div class="qz-play">${header()}${main}</div>`;

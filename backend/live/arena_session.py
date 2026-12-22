@@ -13,7 +13,7 @@ import secrets
 import threading
 import time
 
-from . import arena, workers, session as live
+from . import arena, fun, workers, session as live
 from .. import config
 from ..core import db, settings
 from ..cases import evidence
@@ -512,12 +512,16 @@ def _host_view(s: dict, request: object | None) -> dict:
         e = eff.get((t["id"], ridx))
         pu = db.loads(t["powerups_json"], {}) or {}
         tlist.append({"id": t["id"], "name": t["name"], "emblem": t["emblem"], "color": t["color"], "motto": t["motto"],
+                      "fun": fun.public(t["name"], fun.parse(t.get("fun_json"))),
+                      "shown": fun.shown(t["name"], fun.parse(t.get("fun_json"))), "suggest": fun.suggest(t["name"]),
                       "pin": arena.team_pin(t["id"]), "disqualified": bool(t["disqualified"]),
                       "members": members, "mission": db.loads(t["mission_json"], None), "powerups": pu,
                       "status": _team_status(s, t, ridx), "submissions": subs,
                       "effective": {"id": e["id"], "source": e["source"], "status": e["status"],
                                     "quality": e["quality"], "approved": bool(e["approved"])} if e else None})
     out["teams_detail"] = tlist
+    out["fun_gallery"] = {"on": bool(_st(s).get("gallery")),
+                          "count": len(fun.gallery([(t["name"], fun.parse(t.get("fun_json"))) for t in teams]))}
     out["leaderboard"] = arena.leaderboard(s, visible_only=False)
     out["leaderboard_visible"] = arena.leaderboard(s, visible_only=True)
     rnd = _round(s, bp)
@@ -591,6 +595,39 @@ def _board_public(s: dict) -> dict | None:
     return {"rows": rows, "highlights": b["highlights"], "counted_rounds": b["counted_rounds"]}
 
 
+def _skin_screen(out: dict, teams: list[dict]) -> None:
+    """Apply the host's playful marks to the projector: stand-in names everywhere a team name is shown, a stamp beside
+    it, and the newest meme card."""
+    marks = {t["id"]: fun.parse(t.get("fun_json")) for t in teams}
+    marks = {k: v for k, v in marks.items() if v}
+    if not marks:
+        return
+    by_name = {t["name"]: t["id"] for t in teams if t["id"] in marks}
+    now = db.now()
+    for row in out["teams"]:
+        f = marks.get(row["id"])
+        if f:
+            row["fun"] = fun.public(row["name"], f)
+            row["name"] = fun.shown(row["name"], f)
+    for row in ((out.get("leaderboard") or {}).get("rows") or []):
+        f = marks.get(row["team_id"])
+        if f:
+            row["fun"] = fun.public(row["name"], f)
+            row["name"] = fun.shown(row["name"], f)
+    swap = {n: fun.shown(n, marks[i]) for n, i in by_name.items()}
+    for item in out.get("feed") or []:
+        item["team"] = swap.get(item["team"], item["team"])
+    for item in out.get("simulation") or []:
+        item["team"] = swap.get(item["team"], item["team"])
+    for item in out.get("awards") or []:
+        item["team"] = swap.get(item["team"], item["team"])
+    if out.get("spotlight"):
+        out["spotlight"]["team"] = swap.get(out["spotlight"]["team"], out["spotlight"]["team"])
+    c = fun.newest_card([(t["name"], marks[t["id"]]) for t in teams if t["id"] in marks], now)
+    if c:
+        out["card"] = c
+
+
 def _screen_view(s: dict, request: object | None) -> dict:
     bp = _bp(s)
     st = _st(s)
@@ -625,6 +662,9 @@ def _screen_view(s: dict, request: object | None) -> dict:
         out["awards"] = [{k: a[k] for k in ("title", "team", "team_id", "why", "kind")} for a in arena.awards(s, b)]
         out["disclaimer"] = arena.SCORE_DISCLAIMER
         out["reflection_prompt"] = arena.REFLECTION_PROMPT
+    _skin_screen(out, teams)
+    if st.get("gallery"):
+        out["gallery"] = fun.gallery([(t["name"], fun.parse(t.get("fun_json"))) for t in teams])
     return out
 
 
@@ -641,8 +681,9 @@ def _team_view(s: dict, team: dict) -> dict:
     members = db.q("SELECT id, display_name FROM arena_members WHERE team_id=? ORDER BY joined_at", (team["id"],))
     out = {"session": {"id": sid, "title": s["title"], "case_title": case["title"], "status": s["status"],
                        "rev": s["rev"], "rounds": len(bp["rounds"]), "code": s["code"]},
-           "team": {"id": team["id"], "name": team["name"], "emblem": team["emblem"], "color": team["color"],
-                    "motto": team["motto"], "pin": arena.team_pin(team["id"]),
+           "team": {"id": team["id"], "name": fun.shown(team["name"], fun.parse(team.get("fun_json"))),
+                    "fun": fun.public(team["name"], fun.parse(team.get("fun_json"))),
+                    "emblem": team["emblem"], "color": team["color"], "motto": team["motto"], "pin": arena.team_pin(team["id"]),
                     "disqualified": bool(team["disqualified"]), "members": [m["display_name"] for m in members]},
            "round_idx": ridx, "round": _round_public(s, bp, ridx), "timer": _timer(s),
            "phase": st.get("phase", "main"), "settings": {k: bp["settings"].get(k) for k in

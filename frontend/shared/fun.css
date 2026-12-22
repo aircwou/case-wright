@@ -1,0 +1,212 @@
+/* Fun mode: stamps beside names, the host's menu with a preview, and the cards that take over the projector. */
+.fun-toggle { display: inline-flex; gap: .5rem; align-items: center; margin: .25rem 0 .75rem; cursor: pointer; }
+.fun-hint { margin-inline-start: .5rem; padding: .05rem .5rem; border-radius: 999px; background: color-mix(in srgb, var(--accent, #2563eb) 12%, transparent); }
+
+/* the small rubber stamp beside a name */
+.fun-pill { display: inline-block; margin-inline-start: .55em; padding: .08em .45em; border: .13em solid currentColor; border-radius: .25em; font: 800 .62em/1.25 var(--font-sans, system-ui), sans-serif; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; vertical-align: .18em; transform: rotate(-4deg); }
+.fun-pick .fun-pill { margin: 0; font-size: .7rem; }
+.fp-wanted { color: #8a4b12; background: #f6e3b4; } .fp-breaking { color: #fff; background: #c8102e; border-color: #c8102e; }
+.fp-marksheet { color: #b00020; background: #fff0f0; } .fp-fir { color: #1d3a8a; background: #e8eefc; }
+.fp-forward { color: #0b6b3a; background: #dcf8c6; } .fp-award { color: #8a6a00; background: #fff3c4; }
+.fp-mummy { color: #fff; background: #1f9d55; border-color: #1f9d55; } .fp-idcard { color: #444; background: #eee; }
+.fp-keep { color: #1f7a3a; background: #e6f6ea; }
+
+/* the host's menu */
+.fun-menu { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 1rem; margin: .75rem 0; align-items: start; }
+.fun-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: .5rem; }
+.fun-pick { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: .4rem; padding: .7rem .4rem; border: 1px solid var(--border, #d4d4d8); border-radius: 12px; background: transparent; color: inherit; font: inherit; font-size: .8125rem; cursor: pointer; }
+.fun-pick:hover { border-color: var(--accent, #2563eb); }
+.fun-pick.on { border-color: var(--accent, #2563eb); background: color-mix(in srgb, var(--accent, #2563eb) 12%, transparent); }
+.fun-prev { font-size: 8.5px; min-height: 170px; display: grid; place-items: center; padding: .75rem; border-radius: 12px; background: #11131f; }
+.fun-prev .fun-card-in, .fun-prev .fk-conf { animation: none; }
+.fun-actions { flex-wrap: wrap; }
+@media (max-width: 720px) { .fun-menu { grid-template-columns: 1fr; } }
+
+/* the gallery wall on the projector */
+.fun-bar { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; margin-bottom: .5rem; }
+.fun-bar .fun-toggle { margin: .25rem 0; }
+.fun-gal { position: fixed; inset: 0; z-index: 80; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.2vh; padding: 3vh 3vw; background: radial-gradient(circle at 50% 0%, #26204a, #0b0d1a 70%); color: #fff; pointer-events: none; animation: fun-fade .4s ease-out both; }
+.fun-gal-h { margin: 0; line-height: 1.25; padding-bottom: .1em; font-size: min(5vw, 8vh); font-weight: 900; letter-spacing: .02em; text-transform: uppercase; background: linear-gradient(90deg, #ffd400, #ff7a18); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.fun-gal-s { margin: 0 0 1vh; font-size: min(1.6vw, 2.6vh); opacity: .75; }
+.fun-gal-grid { display: grid; grid-template-columns: repeat(var(--cols), max-content); gap: 2.2vh 2.2vw; justify-content: center; align-items: center; font-size: var(--fs); }
+.fun-tile { transform: rotate(var(--r)); }
+.fun-tile .fk { animation: none; width: 30em; }
+.fun-gal.calm, .fun-gal.calm * { animation: none; }
+
+.fun-card { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: rgba(8, 10, 20, .78); animation: fun-fade .25s ease-out both; pointer-events: none; }
+.fun-card.out { animation: fun-fade .35s ease-in reverse both; }
+.fun-card-in { font-size: min(2.6vw, 4.6vh); animation: fun-pop .6s cubic-bezier(.2, 1.4, .4, 1) both; }
+.fun-card.calm .fun-card-in { animation: none; }
+@keyframes fun-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fun-pop { 0% { transform: scale(.4) rotate(-6deg); } 60% { transform: scale(1.05) rotate(2deg); } 100% { transform: scale(1) rotate(-1deg); } }
+@media (prefers-reduced-motion: reduce) { .fun-card, .fun-card-in { animation: none; } }
+
+/* the formats. Everything is in em, so the same card works big on the projector and small in the menu. */
+.fk { width: 30em; padding: 1.6em 1.8em; border-radius: .7em; text-align: center; color: #1a1a1a; box-shadow: 0 1.2em 3em rgba(0, 0, 0, .5); box-sizing: border-box; font-family: var(--font-sans, system-ui), sans-serif; }
+.fk p { margin: .5em 0 0; font-size: 1em; line-height: 1.3; }
+.fk-title { font-weight: 800; letter-spacing: .08em; font-size: .85em; }
+.fk-name { font-weight: 900; font-size: 2.2em; line-height: 1.05; margin: .3em 0; word-break: break-word; }
+.fk-line { display: flex; justify-content: space-between; gap: 1em; padding: .35em 0; border-bottom: .06em dashed currentColor; text-align: left; }
+.fk-line span { opacity: .7; } .fk-line b { text-align: right; word-break: break-word; }
+.fk-result { margin-top: .9em; display: inline-block; padding: .2em .7em; border: .18em solid #c8102e; color: #c8102e; font-weight: 900; font-size: 1.6em; transform: rotate(-6deg); letter-spacing: .05em; }
+.fk-result small { display: block; font-size: .4em; letter-spacing: .1em; }
+
+.fk-wanted { background: #f2dfae; color: #4a2c0a; border: .3em double #4a2c0a; font-family: Georgia, "Times New Roman", serif; }
+.fk-wanted .fk-h { display: block; font-size: 3.4em; letter-spacing: .08em; line-height: 1; }
+.fk-wanted .fk-sub { font-style: italic; font-size: .8em; }
+.fk-wanted .fk-rew { font-weight: 800; margin-top: .6em; font-size: 1.1em; }
+
+.fk-breaking { background: #0b1230; color: #fff; padding: 0 0 0; overflow: hidden; width: 34em; }
+.fk-breaking .fk-tag { background: #c8102e; text-align: left; padding: .5em 1em; font-weight: 900; letter-spacing: .08em; font-size: 1em; }
+.fk-breaking .fk-tag span { background: #fff; color: #c8102e; padding: .05em .4em; margin-right: .6em; border-radius: .2em; }
+.fk-breaking .fk-head { padding: 1.3em 1.2em; font-weight: 900; font-size: 1.9em; line-height: 1.1; text-align: left; text-transform: uppercase; }
+.fk-breaking .fk-ticker { background: #ffd400; color: #111; font-weight: 800; padding: .5em 0; white-space: nowrap; overflow: hidden; font-size: .9em; }
+.fk-breaking .fk-ticker span { display: inline-block; padding-left: 100%; animation: fun-tick 14s linear infinite; }
+@keyframes fun-tick { to { transform: translateX(-100%); } }
+
+.fk-marks { background: #fffdf3; border: .12em solid #1a1a1a; }
+.fk-marks .fk-title { border-bottom: .12em solid #1a1a1a; padding-bottom: .5em; margin-bottom: .4em; }
+.fk-fir { background: #eef2fb; border: .12em solid #1d3a8a; color: #14275e; }
+.fk-fir .fk-title { border-bottom: .12em solid #1d3a8a; padding-bottom: .5em; margin-bottom: .4em; }
+.fk-fir .fk-result { color: #1d3a8a; border-color: #1d3a8a; font-size: 1.5em; }
+
+.fk-fwd { background: #e5ddd5; width: 30em; }
+.fk-fwd .fk-fw { text-align: left; font-size: .75em; opacity: .65; margin-bottom: .4em; }
+.fk-fwd .fk-bub { background: #dcf8c6; border-radius: .6em; padding: .8em 1em; text-align: left; position: relative; box-shadow: 0 .05em .1em rgba(0, 0, 0, .2); }
+.fk-fwd .fk-bub p { margin: 0 0 .5em; font-size: 1.15em; }
+.fk-fwd .fk-time { display: block; text-align: right; font-size: .7em; color: #4a7f5a; }
+
+.fk-award { background: #fffbea; border: .35em double #b8860b; color: #4a3600; font-family: Georgia, "Times New Roman", serif; }
+.fk-award .fk-seal { width: 2.4em; height: 2.4em; line-height: 2.4em; margin: 0 auto .4em; border-radius: 50%; background: #d4a017; color: #fff; font-size: 1.4em; }
+.fk-award .fk-sign { margin-top: .9em; font-style: italic; opacity: .8; }
+
+.fk-mummy { background: #14161f; color: #fff; border-radius: 1.2em; width: 22em; }
+.fk-mummy .fk-ring { opacity: .6; font-size: .85em; }
+.fk-mummy .fk-who { font-size: 2.3em; font-weight: 800; margin: .15em 0 .4em; }
+.fk-mummy .fk-btns { display: flex; justify-content: space-around; margin-top: 1em; }
+.fk-mummy .fk-btns i { width: 2.6em; height: 2.6em; line-height: 2.6em; border-radius: 50%; background: #d93025; font-style: normal; font-size: 1.1em; }
+.fk-mummy .fk-btns i.ok { background: #1f9d55; animation: fun-ring .6s ease-in-out infinite alternate; }
+@keyframes fun-ring { to { transform: rotate(-14deg) scale(1.08); } }
+
+.fk-id { background: #fff; border: .12em solid #555; border-top: .8em solid #3b4a8a; }
+.fk-id .fk-body { display: flex; gap: 1em; margin-top: .8em; align-items: center; }
+.fk-id .fk-photo { width: 4.2em; height: 5em; background: #ddd; display: grid; place-items: center; font-size: 2.4em; font-weight: 900; color: #999; }
+.fk-id .fk-body > div:last-child { flex: 1; }
+
+.fk-ok { background: #f1fbf3; border: .12em solid #1f7a3a; }
+.fk-ok .fk-stamp { display: inline-block; border: .2em solid #1f7a3a; color: #1f7a3a; font-weight: 900; font-size: 1.6em; padding: .1em .6em; transform: rotate(-5deg); letter-spacing: .06em; }
+
+.fk-meme { background: #fff; }
+.fk-meme img { width: 12em; height: auto; max-height: 14em; object-fit: contain; }
+.fk-meme p { font-weight: 900; font-size: 1.6em; text-transform: uppercase; line-height: 1.1; }
+
+/* ---------------------------------------------------------------- motion and extra visuals for each format */
+.fk { position: relative; }
+.fun-card-in { animation: fun-pop .6s cubic-bezier(.2, 1.4, .4, 1) both, fun-sway 3s ease-in-out .6s infinite alternate; }
+@keyframes fun-sway { from { transform: rotate(-1deg) translateY(0); } to { transform: rotate(1deg) translateY(-.25em); } }
+@keyframes fun-slam { 0% { transform: scale(3.2) rotate(-16deg); opacity: 0; } 55% { transform: scale(.9) rotate(-6deg); opacity: 1; } 75% { transform: scale(1.06) rotate(-6deg); } 100% { transform: scale(1) rotate(-6deg); opacity: 1; } }
+@keyframes fun-shake { 0%, 100% { transform: translate(0); } 20% { transform: translate(-.25em, .15em); } 40% { transform: translate(.25em, -.15em); } 60% { transform: translate(-.15em, -.1em); } 80% { transform: translate(.15em, .1em); } }
+@keyframes fun-draw { to { stroke-dashoffset: 0; } }
+@keyframes fun-typing { 0% { opacity: 0; } 10%, 85% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes fun-blink { 50% { opacity: .25; } }
+@keyframes fun-pulse { 0% { transform: scale(.6); opacity: .7; } 100% { transform: scale(2.4); opacity: 0; } }
+@keyframes fun-fall { 0% { transform: translateY(-1.5em) rotate(0); opacity: 1; } 100% { transform: translateY(24em) rotate(540deg); opacity: .9; } }
+@keyframes fun-in { from { opacity: 0; transform: translateY(.6em) scale(.9); } to { opacity: 1; transform: none; } }
+@keyframes fun-scan { 0% { top: 0; } 100% { top: calc(100% - .2em); } }
+@keyframes fun-flash { 0% { opacity: .95; } 100% { opacity: 0; } }
+@keyframes fun-siren-a { 0%, 49% { opacity: 1; } 50%, 100% { opacity: .15; } }
+@keyframes fun-siren-b { 0%, 49% { opacity: .15; } 50%, 100% { opacity: 1; } }
+@keyframes fun-vib { 0%, 100% { transform: translateX(0) rotate(0); } 15% { transform: translateX(-.3em) rotate(-1.5deg); } 30% { transform: translateX(.3em) rotate(1.5deg); } 45% { transform: translateX(-.25em) rotate(-1deg); } 60% { transform: translateX(.25em) rotate(1deg); } }
+
+/* a white camera flash when a news card arrives */
+.fun-card[data-kind="breaking"]::after { content: ""; position: absolute; inset: 0; background: #fff; animation: fun-flash .5s ease-out both; }
+
+/* wanted: pinned, with a mugshot board and bullet holes */
+.fk-wanted { animation: fun-shake .5s .35s both; background-image: radial-gradient(circle at 50% 0, rgba(255, 255, 255, .5), transparent 60%); }
+.fk-wanted .fk-h { animation: fun-slam .5s cubic-bezier(.2, 1.2, .4, 1) both; display: block; transform: rotate(-3deg); }
+.fk-pin { position: absolute; top: -.5em; left: 50%; width: 1em; height: 1em; margin-left: -.5em; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ff8a8a, #b00020); box-shadow: 0 .2em .3em rgba(0, 0, 0, .4); }
+.fk-mug { margin: .6em auto .2em; width: 7em; }
+.fk-photo2 { position: relative; border: .25em solid #4a2c0a; background: #c9c9c9; line-height: 0; }
+.fk-photo2 svg { width: 100%; height: auto; display: block; }
+.fk-board { position: absolute; left: 50%; bottom: .35em; transform: translateX(-50%); background: #fff; border: .12em solid #111; color: #111; font: 800 .7em/1 var(--font-sans, system-ui); padding: .3em .5em; white-space: nowrap; max-width: 95%; overflow: hidden; text-overflow: ellipsis; }
+.fk-wanted .fk-name { font-size: 1.8em; margin-top: .1em; }
+.fk-hole { position: absolute; width: .7em; height: .7em; border-radius: 50%; background: radial-gradient(circle, #111 40%, rgba(0, 0, 0, .25) 60%, transparent 70%); }
+.fk-hole.h1 { top: 18%; right: 9%; } .fk-hole.h2 { bottom: 16%; left: 8%; width: .5em; height: .5em; }
+
+/* breaking news: a live dot, a lower-third, a ticker */
+.fk-breaking { animation: fun-in .4s both; }
+.fk-breaking .fk-tag span { display: inline-flex; align-items: center; gap: .35em; }
+.fk-breaking .fk-tag u { width: .6em; height: .6em; border-radius: 50%; background: #c8102e; animation: fun-blink .9s infinite; }
+.fk-breaking .fk-head { animation: fun-in .5s .25s both; }
+.fk-lower { margin: 0 1.2em 1em; text-align: left; background: #fff; color: #111; border-left: .5em solid #c8102e; padding: .4em .8em; animation: fun-in .5s .6s both; }
+.fk-lower b { display: block; font-size: .95em; } .fk-lower i { display: block; font-size: .7em; opacity: .7; font-style: normal; }
+
+/* marksheet: the teacher's red pen */
+.fk-marks { animation: fun-in .4s both; }
+.fk-circ { position: relative; display: inline-block; padding: 0 .3em; }
+.fk-circ svg { position: absolute; left: -.2em; top: -.35em; width: calc(100% + .4em); height: 2em; overflow: visible; }
+.fk-circ ellipse { fill: none; stroke: #d00000; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: fun-draw .6s var(--dl, .5s) ease-out forwards; }
+.fk-note { position: absolute; right: 1em; top: 2.4em; color: #d00000; font: italic 800 1em/1 "Comic Sans MS", "Segoe Print", cursive; transform: rotate(-8deg); animation: fun-in .4s 1.4s both; }
+.fk-marks .fk-result { animation: fun-slam .5s 1.1s cubic-bezier(.2, 1.2, .4, 1) both; }
+
+/* FIR: sirens and crime-scene tape */
+.fk-fir { overflow: hidden; animation: fun-in .4s both; }
+.fk-siren { position: absolute; top: .4em; width: 1.3em; height: 1.3em; border-radius: 50%; }
+.fk-siren.l { left: .5em; background: #e11d2e; box-shadow: 0 0 1.4em 0.4em #e11d2e; animation: fun-siren-a .5s steps(1) infinite; }
+.fk-siren.r { right: .5em; background: #1d4ed8; box-shadow: 0 0 1.4em 0.4em #1d4ed8; animation: fun-siren-b .5s steps(1) infinite; }
+.fk-fir .fk-title { margin-top: .2em; }
+.fk-fir .fk-result { animation: fun-slam .5s .9s cubic-bezier(.2, 1.2, .4, 1) both; }
+.fk-tape { position: absolute; left: -10%; right: -10%; bottom: 1.2em; background: #ffd400; color: #111; font-weight: 900; font-size: .7em; letter-spacing: .1em; padding: .35em 0; white-space: nowrap; overflow: hidden; transform: rotate(-4deg); border-block: .15em dashed #111; opacity: .95; }
+
+/* WhatsApp: typing dots, then the message */
+.fk-typing { display: inline-flex; gap: .25em; background: #fff; padding: .5em .7em; border-radius: .8em; position: absolute; left: 1.8em; top: 2.2em; animation: fun-typing 1.4s forwards; }
+.fk-typing i { width: .5em; height: .5em; border-radius: 50%; background: #999; animation: fun-blink .8s infinite; }
+.fk-typing i:nth-child(2) { animation-delay: .2s; } .fk-typing i:nth-child(3) { animation-delay: .4s; }
+.fk-fwd .fk-bub { animation: fun-in .4s 1.3s both; }
+.fk-fwd .fk-time em { color: #34b7f1; font-style: normal; }
+.fk-cnt { margin-top: .6em; font-size: .8em; opacity: .75; animation: fun-in .4s 2s both; }
+
+/* award: a trophy and confetti */
+.fk-award { overflow: hidden; animation: fun-in .4s both; }
+.fk-cup { width: 3.2em; margin: 0 auto .3em; animation: fun-shake 1.4s ease-in-out infinite; }
+.fk-cup svg { width: 100%; height: auto; display: block; }
+.fk-award .fk-name span { background: linear-gradient(100deg, #4a3600 40%, #fff2a8 50%, #4a3600 60%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: fun-shine 2.4s linear infinite; }
+@keyframes fun-shine { from { background-position: 150% 0; } to { background-position: -50% 0; } }
+.fk-conf { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.fk-conf i { position: absolute; top: 0; left: var(--x); width: var(--s); height: calc(var(--s) * 1.6); background: hsl(var(--h) 90% 55%); animation: fun-fall 3.2s linear var(--d) infinite; }
+
+/* Mummy calling: the phone buzzes, rings spread out */
+.fk-mummy { overflow: hidden; animation: fun-in .3s both, fun-vib .7s .3s infinite; }
+.fk-waves { position: absolute; left: 50%; top: 5.2em; }
+.fk-waves i { position: absolute; width: 4em; height: 4em; margin: -2em 0 0 -2em; border-radius: 50%; border: .15em solid #1f9d55; animation: fun-pulse 1.8s infinite; }
+.fk-waves i:nth-child(2) { animation-delay: .6s; } .fk-waves i:nth-child(3) { animation-delay: 1.2s; }
+.fk-av { position: relative; width: 2.4em; height: 2.4em; line-height: 2.4em; margin: .8em auto 0; border-radius: 50%; background: #5b6cff; font: 800 1.6em/2.4em var(--font-sans, system-ui); }
+.fk-mummy .fk-who { margin-top: .2em; }
+
+/* ID card: a laser scan, then DENIED */
+.fk-id { overflow: hidden; animation: fun-in .4s both; }
+.fk-id .fk-photo { position: relative; overflow: hidden; }
+.fk-id .fk-photo u { position: absolute; left: 0; right: 0; height: .2em; background: #00e676; box-shadow: 0 0 .8em #00e676; animation: fun-scan 1.2s linear infinite alternate; }
+.fk-denied { margin-top: .8em; display: inline-block; border: .18em solid #d00000; color: #d00000; font-weight: 900; font-size: 1.3em; padding: .1em .5em; animation: fun-slam .5s 1.2s cubic-bezier(.2, 1.2, .4, 1) both; }
+
+/* okay, fine */
+.fk-ok { overflow: hidden; animation: fun-in .4s both; }
+.fk-ok .fk-stamp { animation: fun-slam .5s .2s cubic-bezier(.2, 1.2, .4, 1) both; }
+
+/* a picture the host added: it pops and wiggles */
+.fk-meme img { animation: fun-vib 1.2s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce), (print) { .fk, .fk *, .fk::before, .fk::after, .fun-card-in, .fun-card::after { animation: none !important; } .fk-circ ellipse { stroke-dashoffset: 0; } }
+.fun-card.calm .fk, .fun-card.calm .fk *, .fun-card.calm .fun-card-in, .fun-card.calm::after { animation: none !important; }
+.fun-card.calm .fk-circ ellipse { stroke-dashoffset: 0; }
+
+/* fit-and-finish: keep each card inside a 16:9 screen */
+.fk-wanted { padding: 1.1em 1.6em 1.2em; }
+.fk-wanted .fk-h { font-size: 2.7em; }
+.fk-mug { width: 4.6em; margin: .4em auto .1em; }
+.fk-wanted .fk-name { font-size: 1.6em; margin: .1em 0; }
+.fk-note { top: auto; bottom: .5em; right: 1.2em; }
+.fk-marks .fk-result { margin-top: 1.2em; margin-bottom: 1em; }
+.fk-fir { padding-bottom: 3.4em; }
+.fk-fir .fk-result { margin-top: .7em; margin-bottom: .9em; }
+.fk-tape { bottom: .9em; }

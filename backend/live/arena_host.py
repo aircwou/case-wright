@@ -28,7 +28,7 @@ from .arena_session import (
 )
 from fastapi.responses import Response
 from ..routes.access import own_case as _own_case
-from . import arena, workers, session as live
+from . import arena, fun, workers, session as live
 from .. import config
 from ..core import db
 from ..web import security
@@ -194,7 +194,7 @@ def host_action(sid, body, request, user):
             r = bp["rounds"][nxt]
             t.execute("""UPDATE arena_sessions SET round_idx=?, round_state='open', round_started_at=?, deadline_at=?,
                          paused_remaining=NULL, twist_released=? WHERE id=?""",
-                      (nxt, now, now + r["minutes"] * 60, 1 if r["mode"] == "plot_twist" else s["twist_released"], sid))
+                      (nxt, now, now + r["minutes"] * 60 * float(bp["settings"].get("time_factor") or 1), 1 if r["mode"] == "plot_twist" else s["twist_released"], sid))
             st.update({"phase": "main", "vote2_open": False, "audience": None, "spotlight": None})
             _event(t, sid, "round_release", {"round": nxt, "mode": r["mode"], "title": r["title"]})
             if r["mode"] == "plot_twist":
@@ -362,6 +362,33 @@ def override_score(sid, body, user):
                                           "rubric_version": bp.get("rubric_version", 1)})
         _bump(t, sid)
     return {"score_id": scid, "quality": quality}
+
+
+def set_gallery(sid, on, user):
+    """Show or hide the gallery wall of marked teams on the projector."""
+    _own_session(sid, user)
+    with db.tx() as t:
+        s = t.q1("SELECT * FROM arena_sessions WHERE id=?", (sid,))
+        st = db.loads(s.get("state_json"), {}) or {}
+        st["gallery"] = bool(on)
+        t.execute("UPDATE arena_sessions SET state_json=? WHERE id=?", (db.dumps(st), sid))
+        _bump(t, sid)
+    return {"ok": True, "on": bool(on)}
+
+
+def set_fun(sid, team_id, body, user):
+    """A playful mark on a team: a stamp, a funny stand-in name on the big screen, a one-off meme card. Scores are untouched."""
+    _own_session(sid, user)
+    with db.tx() as t:
+        team = t.q1("SELECT id, name, fun_json FROM arena_teams WHERE id=? AND session_id=?", (team_id, sid))
+        if not team:
+            raise HTTPException(404, "Team not found.")
+        taken = {r["name"] for r in t.q("SELECT name FROM arena_teams WHERE session_id=?", (sid,))}
+        new = fun.change(fun.parse(team["fun_json"]), team_id, db.now(), stamp=body.stamp, rename=body.rename,
+                         card_now=body.card, clear=body.clear, taken=taken)
+        t.execute("UPDATE arena_teams SET fun_json=? WHERE id=?", (db.dumps(new) if new else None, team_id))
+        _bump(t, sid)
+    return {"ok": True, "fun": fun.public(team["name"], new), "shown": fun.shown(team["name"], new)}
 
 
 def award_bonus(sid, body, user):

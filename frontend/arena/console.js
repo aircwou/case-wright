@@ -1,12 +1,28 @@
 "use strict";
 
   /* ---- host console: round control | team status | join, timer, connection */
-  async function act(action, extra = {}) {
+  // One host action at a time. The clicked button shows "Working..." and stays disabled until the server answers,
+  // so a second click can never send the same action twice.
+  async function act(action, extra = {}, btn = null) {
     if (H.acting) return;
     H.acting = true;
-    try { H.s = await api(`/api/arena/sessions/${H.s.id}/action`, { method: "POST", json: { action, ...extra } }); H.bp = H.s.blueprint; drawConsole(); }
-    catch (e) { toast(e.message, true); }
-    finally { H.acting = false; }
+    const b = btn && btn.isConnected ? btn : null;
+    if (b) busy(b, true, "Working…");
+    let ok = false;
+    try { H.s = await api(`/api/arena/sessions/${H.s.id}/action`, { method: "POST", json: { action, ...extra } }); H.bp = H.s.blueprint; ok = true; }
+    catch (e) { toast(e.message || "That didn't work. Check your connection and try again.", true); }
+    finally {
+      H.acting = false;
+      if (b && b.isConnected) busy(b, false); // after a success the console is redrawn below, so this only matters on failure
+      if (ok) drawConsole();
+    }
+  }
+  // Run one request from a button in a dialog or card: busy while it runs, a plain message if it fails.
+  async function hostCall(btn, path, json, okMsg, what) {
+    if (btn.disabled) return false;
+    busy(btn, true, "Working…");
+    try { await api(`/api/arena/sessions/${H.s.id}/${path}`, { method: "POST", ...(json ? { json } : {}) }); if (okMsg) toast(okMsg); return true; }
+    catch (e) { busy(btn, false); toast(`${what} didn't go through. ${e.message || "Check your connection and try again."}`, true); return false; }
   }
   function screenUrl() { return `${location.origin}${location.pathname}#/arena/${H.s.id}/screen?k=${H.s.screen_key}`; }
 
@@ -95,12 +111,13 @@
         <section class="ar-zone ar-teams" aria-labelledby="arTeamsH">
           <div class="ar-teams-head"><h2 id="arTeamsH">${bp.settings.play_mode === "individual" ? `Players (${tl.length}/${bp.settings.max_players})` : `Teams (${tl.length}/${bp.settings.teams})`}</h2>
             <p class="muted small ar-counts">${rnd && s.status === "live" ? `${counts.submitted || 0} submitted · ${counts.drafting || 0} drafting · ${(counts.not_started || 0) + (counts.waiting || 0)} not started` : `${tl.length} joined`}</p></div>
+          ${Fun.toggle(s.fun_gallery)}
           ${tl.length ? `<ul class="ar-teamgrid" aria-label="Team status">${tl.map((t) => `<li class="ar-team ${t.disqualified ? "dq" : ""}" data-status="${t.status}">
-            <div class="ar-team-top"><span class="who">${who(t.name, t.emblem, true)}</span>${t.disqualified ? `<span class="status failed">${ico("alert-triangle")}Paused</span>` : stChip(t.status)}</div>
+            <div class="ar-team-top"><span class="who">${who(t.name, t.emblem, true)}${t.shown && t.shown !== t.name ? ` <span class="muted small">shown as ${esc(t.shown)}</span>` : ""}${Fun.badge(t.fun)}${Fun.chip(t)}</span>${t.disqualified ? `<span class="status failed">${ico("alert-triangle")}Paused</span>` : stChip(t.status)}</div>
             <div class="muted small">${plural(t.members.length, "member")}${t.members.length ? ": " + t.members.map((x) => esc(x.display_name || "?")).join(", ") : ""} · PIN <code>${t.pin}</code></div>
             ${t.submissions.length ? `<div class="muted small">${t.submissions.map((x) => `${x.kind === "reply" ? "Reply" : "Answer " + x.revision} at ${fmtTime(x.server_ts)}${x.complete ? "" : " (incomplete)"}`).join("<br>")}</div>` : ""}
             <div class="ar-score">${t.effective ? (t.effective.status === "ready" ? `<b class="tnum">${t.effective.quality}</b><span class="muted small">/100 · ${esc(t.effective.source)}${t.effective.approved ? " · approved" : ""}</span>` : `<span class="muted small">${t.effective.status === "pending" ? "<span class='spinner dark' aria-hidden='true'></span> Evaluating…" : "Scoring failed"}</span>`) : `<span class="muted small">No score yet</span>`}</div>
-            <div class="ar-team-act">${t.submissions.length ? `<button type="button" class="btn ghost small" data-review="${t.id}">Review<span class="sr-only"> ${esc(t.name)}'s answer</span></button>` : ""}<button type="button" class="btn ghost small icon-only" data-more="${t.id}" aria-label="More actions for ${esc(t.name)}">${ico("more-horizontal")}</button></div></li>`).join("")}</ul>`
+            <div class="ar-team-act">${t.submissions.length ? `<button type="button" class="btn ghost small" data-review="${t.id}">Review<span class="sr-only"> ${esc(t.name)}'s answer</span></button>` : ""}${Fun.on() ? `<button type="button" class="btn ghost small" data-fun="${t.id}" aria-label="Roast ${esc(t.name)}">😏 Roast</button>` : ""}<button type="button" class="btn ghost small icon-only" data-more="${t.id}" aria-label="More actions for ${esc(t.name)}">${ico("more-horizontal")}</button></div></li>`).join("")}</ul>`
             : `<div class="card empty">${ico("users")}<p>No ${bp.settings.play_mode === "individual" ? "students" : "teams"} yet. Show the projector screen or share the code so students can join.</p></div>`}
           ${roundExtras(s, rnd)}
           ${(s.rebuttals || []).filter((r) => !r.decided).length ? `<div class="card"><h3>Rebuttal tokens</h3>${s.rebuttals.filter((r) => !r.decided).map((r) => `<div class="ar-item"><b>${esc(r.team_name)}</b> challenges <b>${esc(r.target_name)}</b>: “${esc(r.claim)}” <div class="muted small">Evidence: ${esc(r.evidence)}</div><div class="actions"><button class="btn small" data-reb="${r.id}" data-ok="1">Uphold (+2)</button><button class="btn ghost small" data-reb="${r.id}" data-ok="0">Not upheld</button></div></div>`).join("")}</div>` : ""}
@@ -115,6 +132,7 @@
             <div class="small"><a href="${esc(localUrl(s.join_url))}" target="_blank" rel="noopener">${esc(localUrl(s.join_url))}</a></div>
             <img class="ar-qr" src="/api/arena/sessions/${s.id}/qr.svg" width="168" height="168" alt="QR code to join this game">
             <a class="btn ghost block" href="${esc(screenUrl())}" target="_blank" rel="noopener">${ico("monitor")}Open projector screen</a>
+            <p class="muted small">On the projector screen, choose “Present full screen”. Press Esc to leave it.</p>
           </div>
           <div class="card"><h3>Leaderboard</h3><p class="muted small">Live, includes rounds not yet shown to the class.</p>${boardTable(s.leaderboard)}</div>
           <details id="arLog"><summary>Event log</summary><div class="ar-log">${(s.events || []).map((e) => `<div><span class="muted">${fmtTime(e.ts)}</span> ${esc(e.type.replace(/_/g, " "))}${e.payload && e.payload.team_id ? " · " + esc((tl.find((t) => t.id === e.payload.team_id) || {}).name || "") : ""}${e.payload && e.payload.title ? " · " + esc(e.payload.title) : ""}</div>`).join("")}</div></details>
@@ -127,7 +145,7 @@
         const ok = await confirmDlg({ title: "End the game?", body: "This ends the game for everyone and shows the final results. You can't undo it.", confirmLabel: "End game and show results", cancelLabel: "Keep playing", danger: true });
         if (!ok) return;
       }
-      act(a, a === "extend" ? { seconds: 60 } : {});
+      act(a, a === "extend" ? { seconds: 60 } : {}, b);
     }));
     const aud = $("#arAud");
     if (aud) aud.onclick = async () => {
@@ -137,9 +155,15 @@
     const calm = $("#arCalm"); if (calm) calm.onchange = (e) => act("settings", { settings: { calm: e.target.checked } });
     $$("[data-review]").forEach((b) => (b.onclick = () => reviewDialog(b.dataset.review)));
     $$("[data-more]").forEach((b) => (b.onclick = () => teamDialog(b.dataset.more)));
-    $$("[data-reb]").forEach((b) => (b.onclick = async () => { await api(`/api/arena/sessions/${s.id}/rebuttals/${b.dataset.reb}`, { method: "POST", json: { accept: b.dataset.ok === "1" } }); refreshHost(); }));
+    Fun.wireGallery(`/api/arena/sessions/${H.s.id}/gallery`, api, refreshHost);
+    const fo = $("#funOn"); if (fo) fo.onchange = () => { Fun.set(fo.checked); refreshHost(); };
+    $$("[data-fun]").forEach((b) => (b.onclick = () => {
+      const t = H.s.teams_detail.find((x) => x.id === b.dataset.fun); if (!t) return;
+      Fun.menu({ name: t.name, shown: t.shown, fun: t.fun, url: `/api/arena/sessions/${H.s.id}/teams/${t.id}/fun`, api, done: refreshHost });
+    }));
+    $$("[data-reb]").forEach((b) => (b.onclick = async () => { if (await hostCall(b, `rebuttals/${b.dataset.reb}`, { accept: b.dataset.ok === "1" }, "", "That decision")) refreshHost().catch(() => {}); }));
     const pr = $("#arPrintRes"); if (pr) pr.onclick = () => window.print();
-    const rd = $("#arDebrief"); if (rd) rd.onclick = async () => { await api(`/api/arena/sessions/${s.id}/debrief`, { method: "POST" }); refreshHost(); };
+    const rd = $("#arDebrief"); if (rd) rd.onclick = async () => { if (await hostCall(rd, "debrief", null, "", "The debrief")) refreshHost().catch(() => {}); };
     refocus(fk);
     bindKeys();
     const offset = s.timer.server_now - Date.now() / 1000;
@@ -219,15 +243,15 @@
         <div class="actions">${eff.source !== "instructor" ? `<button class="btn small" id="ovApprove">${ico("check")}Approve score</button>` : ""}<button class="btn ghost small" id="ovSave">Save override</button><button class="btn ghost small" id="ovRe">${ico("refresh")}Re-evaluate</button><button class="btn ghost small" data-close>Close</button></div>`
         : `<p class="muted" role="status">${scores.some((x) => x.status === "pending") ? "Evaluating…" : "No score yet."}</p><div class="actions"><button class="btn ghost small" id="ovRe">${ico("refresh")}Evaluate</button><button class="btn ghost small" data-close>Close</button></div>`}`, true);
     const done = async () => { closeDlg(); await refreshHost(); };
-    $$("[data-hide]").forEach((b) => (b.onclick = async () => { await api(`/api/arena/sessions/${s.id}/action`, { method: "POST", json: { action: "hide_submission", submission_id: b.dataset.hide, on: b.dataset.on === "1" } }); done(); }));
-    $$("[data-exc]").forEach((b) => (b.onclick = async () => { await api(`/api/arena/sessions/${s.id}/action`, { method: "POST", json: { action: "approve_excerpt", submission_id: b.dataset.exc, on: b.dataset.on === "1" } }); done(); }));
-    const ap = $("#ovApprove"); if (ap) ap.onclick = async () => { await api(`/api/arena/sessions/${s.id}/scores/${eff.id}/approve`, { method: "POST", json: { comment: $("#ovC").value } }); toast("Score approved."); done(); };
+    const toggle = (action, attr) => (b) => (b.onclick = async () => { if (await hostCall(b, "action", { action, submission_id: b.dataset[attr], on: b.dataset.on === "1" }, "", "That change")) done(); });
+    $$("[data-hide]").forEach(toggle("hide_submission", "hide"));
+    $$("[data-exc]").forEach(toggle("approve_excerpt", "exc"));
+    const ap = $("#ovApprove"); if (ap) ap.onclick = async () => { if (await hostCall(ap, `scores/${eff.id}/approve`, { comment: $("#ovC").value }, "Score approved.", "Approving the score")) done(); };
     const sv = $("#ovSave"); if (sv) sv.onclick = async () => {
       const crit = Object.fromEntries($$("[data-ov]").map((i) => [i.dataset.ov, Number(i.value)]));
-      try { await api(`/api/arena/sessions/${s.id}/override`, { method: "POST", json: { submission_id: sub.id, criteria: crit, comment: $("#ovC").value } }); toast("Override saved. The AI score is kept in the audit trail."); done(); }
-      catch (e) { toast(e.message, true); }
+      if (await hostCall(sv, "override", { submission_id: sub.id, criteria: crit, comment: $("#ovC").value }, "Override saved. The AI score is kept in the audit trail.", "Saving the override")) done();
     };
-    $("#ovRe").onclick = async () => { await api(`/api/arena/sessions/${s.id}/reevaluate`, { method: "POST", json: { submission_id: sub.id } }); toast("Re-evaluating…"); done(); };
+    const re = $("#ovRe"); re.onclick = async () => { if (await hostCall(re, "reevaluate", { submission_id: sub.id }, "Re-evaluating…", "Re-scoring")) done(); };
   }
 
   function teamDialog(teamId) {

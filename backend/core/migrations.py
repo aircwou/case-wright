@@ -427,7 +427,13 @@ CREATE INDEX idx_password_resets_user ON password_resets (user_id);
 ALTER TABLE cases ADD COLUMN nudged_at {float}
 """
 
-MIGRATIONS = [(1, "baseline", BASELINE), (2, "foundation", FOUNDATION), (3, "materials", MATERIALS), (4, "share_infographic", SHARE_INFOGRAPHIC), (5, "arena", ARENA), (6, "quiz", QUIZ), (7, "share_snapshot", SHARE_SNAPSHOT), (8, "share_stats", SHARE_STATS), (9, "password_resets", PASSWORD_RESETS), (10, "material_undo", MATERIAL_UNDO)]
+# 11: a host's playful mark on a player (quiz) or team (arena): a stamp, a funny stand-in name, a one-off meme card.
+FUN_FLAGS = """
+ALTER TABLE quiz_players ADD COLUMN fun_json TEXT;
+ALTER TABLE arena_teams ADD COLUMN fun_json TEXT
+"""
+
+MIGRATIONS = [(1, "baseline", BASELINE), (2, "foundation", FOUNDATION), (3, "materials", MATERIALS), (4, "share_infographic", SHARE_INFOGRAPHIC), (5, "arena", ARENA), (6, "quiz", QUIZ), (7, "share_snapshot", SHARE_SNAPSHOT), (8, "share_stats", SHARE_STATS), (9, "password_resets", PASSWORD_RESETS), (10, "material_undo", MATERIAL_UNDO), (11, "fun_flags", FUN_FLAGS)]
 
 
 def statements(script: str, dialect: str) -> list[str]:

@@ -167,6 +167,16 @@ first adds 50 points, up to 250. Players who tie share a rank. Players never see
 answer before you show it. Download the results as a CSV file from a finished quiz. A quiz stays open for 6 hours, and
 deleting a quiz (or its case) deletes its players and answers.
 
+**Fun mode (odd nicknames).** Some students type a game character, a number or a joke. Tick **Fun mode** above the player
+list (off by default, remembered on your computer). Names that look unusual get a small "unusual name" hint. Click **Roast**
+beside any player (or team, in Case Arena), pick a mark and check the preview. The marks are formats students know: a wanted
+poster, TV breaking news, a marksheet that says FAIL, an FIR, a WhatsApp forward, a certificate, a "Mummy calling" screen
+and an ID card. A small stamp then sits beside the name on the projector and the leaderboard. **Show it on the projector**
+takes over the big screen for a few seconds, and **Funny new name** gives a stand-in such as "Backbencher No. 7 (ex-Goku99)", which always includes the real name so everyone knows who it was given to. **Okay,
+fine** approves the name and **Clear** removes every mark. Only what is shown changes: you still see the real name, and
+scores and answers are never touched. You choose every mark yourself, so keep it light and don't pick on one student twice.
+**Show the gallery on the projector** puts every marked student on one full-screen wall ("Hall of Sasta Naam") that stays up until you hide it, because a stamp or a card alone is gone in seconds. For a rude name, use **Remove** instead. To add your own meme pictures, see `frontend/shared/fun/custom/README.txt`.
+
 ## Case Arena (live class game)
 
 Case Arena turns a case into a timed classroom game for up to **100 students**. Students play on their phones without

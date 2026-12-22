@@ -277,3 +277,13 @@ body.arena-play #toast { bottom: calc(96px + var(--safe-bottom)); }
 /* An empty status slot must not add a gap before the buttons beside it */
 .toolbar > [role="status"]:empty { display: none; }
 .ar-steps { margin-left: calc(-1 * var(--sp-2)); }
+
+/* projector: calm waiting screen, full-screen button (hidden while presenting) */
+.sc-wait { display: grid; align-content: center; gap: var(--sp-3); min-height: 70vh; text-align: center; }
+.sc-wait p { margin: 0; color: var(--text-muted); }
+.ar-screen .sc-fs { margin-top: var(--sp-3); min-height: var(--target); font-size: var(--stage-text); }
+.ar-screen .sc-fs:focus-visible { outline: 4px solid var(--focus); outline-offset: 4px; }
+:fullscreen .sc-fs { display: none; }
+/* sticky bars on the player screen never cover the field or button that has keyboard focus */
+html:has(.ar-play) { scroll-padding-top: 130px; scroll-padding-bottom: 160px; }
+.ar-play :is(a, button, input, select, textarea, summary):focus-visible { scroll-margin-top: 130px; scroll-margin-bottom: 160px; }

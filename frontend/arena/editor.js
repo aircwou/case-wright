@@ -107,7 +107,8 @@
           ${solo ? "" : `<div class="field"><label for="arNames">Team names <span class="hint">(one per line; teams pick from these)</span></label><textarea id="arNames" style="min-height:120px">${esc(st.team_names.join("\n"))}</textarea></div>`}
           ${teamSw.map(sw).join("")}
         </div>
-        <details id="arAdv"><summary>Advanced options <span class="muted small">(leaderboard, power-ups, votes, projector)</span></summary>${advSw.map(sw).join("")}</details>
+        <details id="arAdv"><summary>Advanced options <span class="muted small">(leaderboard, power-ups, votes, projector, extra time)</span></summary>${advSw.map(sw).join("")}
+          <div class="field"><label for="arTf">Extra time for everyone</label><select id="arTf" aria-describedby="arTfH">${[[1, "Standard time"], [1.5, "Half as long again (x1.5)"], [2, "Twice as long (x2)"]].map(([v, l]) => `<option value="${v}" ${Number(st.time_factor || 1) === v ? "selected" : ""}>${l}</option>`).join("")}</select><div class="hint" id="arTfH">Makes every round timer longer for the whole class. Use it if some students need more time to read or type. Scoring is not affected.</div></div></details>
       </section>
 
       <section class="ar-panel" data-panel="rounds" aria-labelledby="hRounds" hidden>
@@ -250,6 +251,7 @@
       else st.teams = Math.min(st.teams, 20);
       drawPlan(); touch();
     };
+    $("#arTf").onchange = (e) => { st.time_factor = Number(e.target.value); touch(); };
     $("#arThr").oninput = (e) => { st.quality_threshold = Number(e.target.value); touch(); };
     $("#arSpd").oninput = (e) => { st.speed_max = Number(e.target.value); touch(); };
     if ($("#arNames")) $("#arNames").oninput = (e) => { st.team_names = e.target.value.split("\n").map((x) => x.trim()).filter(Boolean); touch(); };

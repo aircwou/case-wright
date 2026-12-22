@@ -245,8 +245,9 @@ DEFAULT_SETTINGS = {
     "share_submissions": False, "anonymous_review": True, "leaderboard_to_teams": True, "calm": False,
     "powerups": True, "audience_vote": True, "missions": True, "streaks": True, "roles_rotation": True,
     "quality_threshold": 50, "speed_max": 5, "comeback_max": 5, "show_excerpts": True,
-    "play_mode": "teams", "max_players": 100,
+    "play_mode": "teams", "max_players": 100, "time_factor": 1,
 }
+TIME_FACTORS = (1, 1.5, 2)  # "extra time" for everyone: every round's timer is this many times longer
 PLAY_MODES = {"teams": "Teams (students join a team; several phones per team)",
               "individual": "Individual (every student plays on their own phone)"}
 BOOL_SETTINGS = [k for k, v in DEFAULT_SETTINGS.items() if isinstance(v, bool)]
@@ -521,8 +522,12 @@ def validate_blueprint(bp: dict, old: dict | None = None) -> dict:
         s["quality_threshold"] = max(0, min(100, int(s["quality_threshold"])))
         s["speed_max"] = max(0, min(5, int(s["speed_max"])))
         s["comeback_max"] = max(0, min(10, int(s["comeback_max"])))
+        factor = float(s["time_factor"])
     except (TypeError, ValueError):
         raise ArenaError("Settings must be whole numbers.")
+    if factor not in TIME_FACTORS:
+        raise ArenaError("Extra time must be x1, x1.5 or x2.")
+    s["time_factor"] = int(factor) if factor == int(factor) else factor
     s["team_names"] = [str(n).strip()[:40] for n in s.get("team_names") or [] if str(n).strip()][:config.ARENA_MAX_TEAMS]
     apply_play_mode(s)
     bp["settings"] = s

@@ -311,7 +311,6 @@
       localStorage.removeItem(`arena-pending:${T.code}`);
       localStorage.removeItem(`arena-draft:${T.code}:${p.round_idx}:${p.stage}`);
       toast(`Submitted at ${hm(r.server_ts)} (server time).${r.missing && r.missing.length ? " Marked incomplete." : ""}`);
-      say(`Answer submitted at ${hm(r.server_ts)}.`);
       await refreshPlay(true);
     } catch (e) {
       if (e.status && e.status < 500) { localStorage.removeItem(`arena-pending:${T.code}`); toast(e.message, true); if (btn) busy(btn, false); }
@@ -333,7 +332,7 @@
       try {
         const r = await papi("/api/arena/play/puzzle", { method: "POST", json: { round_idx: d.round_idx, puzzle_idx: +b.dataset.pz, answer: +b.dataset.a } }, T.token);
         const msg = r.correct ? "Correct. The next puzzle is unlocked." : r.skipped ? "Skipped." : "Not quite. Check the evidence and try again.";
-        toast(msg, !r.correct && !r.skipped); say(msg);
+        toast(msg, !r.correct && !r.skipped); // the toast is a live region: announcing it again would read it twice
         await refreshPlay(true);
       } catch (err) { toast(err.message, true); }
     }));
@@ -356,8 +355,8 @@
     $("#plSide").innerHTML = h;
     const nowDet = $$("#plSide details"); if (nowDet.length === wasOpen.length) nowDet.forEach((x, i) => { if (wasOpen[i]) x.open = true; });
     if (fk !== null) { $("#v2Why").value = fk; $("#v2Why").focus(); }
-    $$("[data-v2]").forEach((b) => (b.onclick = async () => { await papi("/api/arena/play/vote", { method: "POST", json: { kind: "decision2", target: b.dataset.v2, rationale: $("#v2Why").value } }, T.token); toast("Vote recorded."); say("Vote recorded."); }));
-    $$("[data-av]").forEach((b) => (b.onclick = async () => { try { await papi("/api/arena/play/vote", { method: "POST", json: { kind: "audience", target: b.dataset.av } }, T.token); toast("Vote recorded."); say("Vote recorded."); } catch (e) { toast(e.message, true); } }));
+    $$("[data-v2]").forEach((b) => (b.onclick = async () => { await papi("/api/arena/play/vote", { method: "POST", json: { kind: "decision2", target: b.dataset.v2, rationale: $("#v2Why").value } }, T.token); toast("Vote recorded."); }));
+    $$("[data-av]").forEach((b) => (b.onclick = async () => { try { await papi("/api/arena/play/vote", { method: "POST", json: { kind: "audience", target: b.dataset.av } }, T.token); toast("Vote recorded."); } catch (e) { toast(e.message, true); } }));
     $$("[data-pu]").forEach((b) => (b.onclick = () => usePowerup(b.dataset.pu)));
   }
   function resultCard(x) {

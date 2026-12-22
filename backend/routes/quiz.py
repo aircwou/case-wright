@@ -25,8 +25,8 @@ from starlette.datastructures import Headers
 from ..accounts import auth
 from .. import config
 from ..core import db
-from ..live import workers, session as live, quiz
-from ..web import security
+from ..live import fun, workers, session as live, quiz
+from ..web import limits, security
 from .access import own_case as _own_case
 
 router = APIRouter()
@@ -187,6 +187,26 @@ def remove_player(sid: str, pid: str, user=Depends(auth.current_user)):
     _own_session(sid, user)
     quiz.remove_player(sid, pid)
     return {"ok": True}
+
+
+@router.get("/api/fun/stamps")
+def fun_stamps(user=Depends(auth.current_user)):
+    """The stamps the host can choose from: the built-in ones and any the host added under frontend/shared/fun/custom."""
+    return fun.listing()
+
+
+@router.post("/api/quiz/sessions/{sid}/gallery")
+def show_gallery(sid: str, body: limits.GalleryIn, user=Depends(auth.current_user)):
+    """Put the gallery wall of marked players on the projector, or take it down."""
+    _own_session(sid, user)
+    return quiz.set_gallery(sid, body.on)
+
+
+@router.post("/api/quiz/sessions/{sid}/players/{pid}/fun")
+def player_fun(sid: str, pid: str, body: limits.FunIn, user=Depends(auth.current_user)):
+    """A playful mark on a player: a stamp, a funny stand-in name on the big screen, or a one-off meme card."""
+    _own_session(sid, user)
+    return quiz.set_fun(sid, pid, stamp=body.stamp, rename=body.rename, card=body.card, clear=body.clear)
 
 
 @router.get("/api/quiz/sessions/{sid}/qr.svg")

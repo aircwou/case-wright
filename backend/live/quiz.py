@@ -25,7 +25,7 @@ import secrets
 import threading
 import unicodedata
 
-from . import arena, workers, session as live
+from . import arena, workers, fun, session as live
 from .. import config
 from ..core import db, settings
 from ..cases import demo
@@ -100,6 +100,18 @@ def rank_rows(rows: list[dict]) -> list[dict]:
         if prev is None or r["score"] != prev:
             rank, prev = i + 1, r["score"]
         out.append(dict(r, rank=rank))
+    return out
+
+
+def _pub(r: dict, keys: tuple) -> dict:
+    """One row for a screen or a phone: the host's stand-in name if there is one, and the stamp beside it."""
+    f = fun.parse(r.get("fun_json"))
+    out = {k: r[k] for k in keys}
+    if "name" in out:
+        out["name"] = fun.shown(r["name"], f)
+        st = fun.public(r["name"], f)
+        if st:
+            out["fun"] = st
     return out
 
 
@@ -578,11 +590,42 @@ def remove_player(sid: str, pid: str) -> None:
         _bump(t, sid)
 
 
+def set_gallery(sid: str, on: bool) -> dict:
+    """Show or hide the gallery wall of marked players on the projector."""
+    with db.tx(lock=_lock(sid)) as t:
+        s = _fresh(t, sid)
+        if not s:
+            raise QuizError("Quiz not found.", 404)
+        st = _st(s)
+        st["gallery"] = bool(on)
+        _save_state(t, sid, st)
+        _bump(t, sid)
+    return {"ok": True, "on": bool(on)}
+
+
+def _gallery_rows(sid: str) -> list[tuple[str, dict]]:
+    return [(r["name"], fun.parse(r["fun_json"])) for r in
+            db.q("SELECT name, fun_json FROM quiz_players WHERE session_id=? AND fun_json IS NOT NULL", (sid,))]
+
+
+def set_fun(sid: str, pid: str, *, stamp, rename: bool, card: bool, clear: bool) -> dict:
+    """The host's playful mark on one player. Only what is shown changes: never the real name, score or answers."""
+    with db.tx(lock=_lock(sid)) as t:
+        p = t.q1("SELECT id, name, fun_json FROM quiz_players WHERE id=? AND session_id=?", (pid, sid))
+        if not p:
+            raise QuizError("Player not found.", 404)
+        taken = {r["name"] for r in t.q("SELECT name FROM quiz_players WHERE session_id=?", (sid,))}
+        new = fun.change(fun.parse(p["fun_json"]), pid, db.now(), stamp=stamp, rename=rename, card_now=card, clear=clear, taken=taken)
+        t.execute("UPDATE quiz_players SET fun_json=? WHERE id=?", (db.dumps(new) if new else None, pid))
+        _bump(t, sid)
+    return {"ok": True, "fun": fun.public(p["name"], new), "shown": fun.shown(p["name"], new)}
+
+
 # -------------------------------------------------------------------------------------------- read models
 def standings(sid: str, last: int | None = None) -> list[dict]:
     """Every player, best first, with a rank (ties share it), the points the last scored question gave, and how
     many places they moved since before it."""
-    rows = db.q("""SELECT p.id, p.name, p.score, p.streak, p.joined_at, COALESCE(a.points, 0) AS gain
+    rows = db.q("""SELECT p.id, p.name, p.fun_json, p.score, p.streak, p.joined_at, COALESCE(a.points, 0) AS gain
                    FROM quiz_players p LEFT JOIN quiz_answers a
                      ON a.session_id=p.session_id AND a.player_id=p.id AND a.q_index=?
                    WHERE p.session_id=? ORDER BY p.score DESC, p.joined_at, p.id""", (-1 if last is None else last, sid))
@@ -648,13 +691,16 @@ def host_view(s: dict, url: str) -> dict:
                                               (sid, s["q_idx"]))} if q else set()
     board = standings(sid, _last(s))
     out["players_list"] = [{"id": r["id"], "name": r["name"], "score": r["score"], "streak": r["streak"], "rank": r["rank"],
-                           "moved": r["moved"], "gain": r["gain"], "answered": r["id"] in answered} for r in board]
+                           "moved": r["moved"], "gain": r["gain"], "answered": r["id"] in answered,
+                           "fun": fun.public(r["name"], fun.parse(r["fun_json"])), "shown": fun.shown(r["name"], fun.parse(r["fun_json"])),
+                           "suggest": fun.suggest(r["name"])} for r in board]
     out["answered"] = len(answered)
+    out["fun_gallery"] = {"on": bool(st.get("gallery")), "count": len(fun.gallery(_gallery_rows(sid)))}
     if q:
         out["question"] = _public_question(s, q, True)
         if s["status"] in ("reveal", "board", "finished"):
             out["distribution"] = _distribution(sid, q, s["q_idx"])
-    out["leaderboard"] = [{k: r[k] for k in ("id", "name", "score", "rank", "moved", "gain")} for r in board]
+    out["leaderboard"] = [dict(_pub(r, ("name", "score", "rank", "moved", "gain")), id=r["id"]) for r in board]
     out["scored"] = st.get("scored", [])
     return out
 
@@ -667,8 +713,9 @@ def screen_view(s: dict, url: str) -> dict:
            "total": len(_qs(s)), "q_idx": s["q_idx"], "timer": _timer(s), "server_now": db.now(),
            "players": _count_players(sid), "max_players": config.QUIZ_MAX_PLAYERS}
     if status == "lobby":
-        out["names"] = [r["name"] for r in db.q("SELECT name FROM quiz_players WHERE session_id=? ORDER BY joined_at DESC LIMIT 60",
-                                                (sid,))]
+        rows = db.q("SELECT name, fun_json FROM quiz_players WHERE session_id=? ORDER BY joined_at DESC LIMIT 60", (sid,))
+        out["names"] = [fun.shown(r["name"], fun.parse(r["fun_json"])) for r in rows]
+        out["marks"] = {fun.shown(r["name"], f): m for r in rows if (f := fun.parse(r["fun_json"])) and (m := fun.public(r["name"], f))}
     if q and status in ("question", "reveal", "board"):
         out["question"] = _public_question(s, q, status in ("reveal", "board"))
         out["answered"] = _count_answers(sid, s["q_idx"])
@@ -676,9 +723,15 @@ def screen_view(s: dict, url: str) -> dict:
             out["distribution"] = _distribution(sid, q, s["q_idx"])
     if status in ("board", "finished"):
         board = standings(sid, _last(s))
-        out["leaderboard"] = [{k: r[k] for k in ("name", "score", "rank", "moved", "gain")} for r in board[:10]]
+        out["leaderboard"] = [_pub(r, ("name", "score", "rank", "moved", "gain")) for r in board[:10]]
         if status == "finished":
-            out["podium"] = [{k: r[k] for k in ("name", "score", "rank")} for r in board if r["rank"] <= 3][:6]
+            out["podium"] = [_pub(r, ("name", "score", "rank")) for r in board if r["rank"] <= 3][:6]
+    rows = _gallery_rows(sid)
+    c = fun.newest_card(rows, db.now())
+    if c:
+        out["card"] = c
+    if _st(s).get("gallery"):
+        out["gallery"] = fun.gallery(rows)
     return out
 
 
@@ -692,7 +745,8 @@ def player_view(s: dict, p: dict) -> dict:
                                                                  "moved": 0, "gain": 0}
     out = {"session": {"id": sid, "title": s["title"], "status": status, "rev": s["rev"], "code": s["code"],
                        "total": len(_qs(s)), "q_idx": s["q_idx"]},
-           "player": {"id": p["id"], "name": p["name"], "score": me["score"], "streak": me.get("streak", p["streak"]),
+           "player": {"id": p["id"], "name": fun.shown(p["name"], fun.parse(p.get("fun_json"))),
+                      "fun": fun.public(p["name"], fun.parse(p.get("fun_json"))), "score": me["score"], "streak": me.get("streak", p["streak"]),
                       "rank": me["rank"]},
            "players": len(board) if ranked else _count_players(sid), "timer": _timer(s), "server_now": db.now()}
     mine = db.q1("SELECT * FROM quiz_answers WHERE session_id=? AND player_id=? AND q_index=?", (sid, p["id"], s["q_idx"])) if q else None
@@ -706,10 +760,10 @@ def player_view(s: dict, p: dict) -> dict:
                          "streak": me.get("streak", 0), "moved": me["moved"]}
         out["distribution"] = _distribution(sid, q, s["q_idx"])
         if status == "board":
-            out["leaderboard"] = [{k: r[k] for k in ("name", "score", "rank")} for r in board[:5]]
+            out["leaderboard"] = [_pub(r, ("name", "score", "rank")) for r in board[:5]]
     elif status == "finished":
         right = db.q1("SELECT COUNT(*) AS n FROM quiz_answers WHERE session_id=? AND player_id=? AND correct=1", (sid, p["id"]))["n"]
-        out["final"] = {"correct": right, "of": len(_qs(s)), "podium": [{k: r[k] for k in ("name", "score", "rank")}
+        out["final"] = {"correct": right, "of": len(_qs(s)), "podium": [_pub(r, ("name", "score", "rank"))
                                                                         for r in board if r["rank"] <= 3][:6]}
     return out
 

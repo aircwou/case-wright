@@ -180,3 +180,15 @@ class PickedIdeaIn(BaseModel):
 
 class DraftIn(BaseModel):
     context: ContextDict = {}
+
+
+class FunIn(BaseModel):
+    """One click on the host's "Fun" menu. stamp: a stamp id, "keep", or "" to take the stamp off; None leaves it."""
+    stamp: str | None = Field(default=None, max_length=20)
+    rename: bool = False
+    card: bool = False
+    clear: bool = False
+
+
+class GalleryIn(BaseModel):
+    on: bool

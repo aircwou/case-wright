@@ -20,7 +20,7 @@ You give Casewright a real-world business story. Casewright gives you back a ful
 There are two ways to get a case:
 
 * **Method 1, you bring the story.** You found an article, a report or have an idea. Casewright writes the case.
-* **Method 2, Casewright finds the story.** You tell Casewright the industries and topics you teach. Every 6 hours it reads the news, picks out the events that would make strong cases, and emails you. You click **Draft as case**.
+* **Method 2, Casewright finds the story.** You tell Casewright the industries and topics you teach. Every 6 hours it reads the news, picks out the events that would make strong cases, and emails you. You click **Write this case**.
 
 ---
 
@@ -125,7 +125,7 @@ The Quality check lists any problems and, importantly, **every illustrative (inv
 
 ## Learning materials (optional)
 
-**Infographic:** key figures, a chart, a timeline, stakeholders and options as graphics. Download each panel as an image, or print the page. The Word file holds the words only. To give it to students, tick **Also include the infographic** under **Share with students**.
+**Infographic:** key figures, a chart, a timeline, stakeholders and options as graphics. Students can choose up to six blocks and open it full screen. Print it as a single page or save it as a PDF. The Word file holds the words only. To give it to students, tick **Also include the infographic** under **Share with students**.
 
 **Models (administrator):** under AI providers, **Content** is the order used for cases and study materials, and **Visuals** the order used for infographics. If Visuals is empty, Content is used. Each provider is tried in turn.
 
@@ -265,7 +265,7 @@ Every 6 hours Casewright reads the news for each watchlist, asks the AI to score
 
 ### Turn an idea into a case
 Each idea shows its score, headline, the possible dilemma and why it scored well.
-* **Draft as case** starts Method 1 with that story as the source. Casewright reads the article, and if the site blocks it, researches the event from other reputable reports.
+* **Write this case** starts Method 1 with that story as the source. Casewright reads the article, and if the site blocks it, researches the event from other reputable reports.
 * **Not interested** hides it.
 * Click the headline to read the original article.
 

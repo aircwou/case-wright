@@ -1,6 +1,7 @@
 """Method 1: sources, cases, versions, sharing and Word export."""
 import re
 import secrets
+import time
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 
@@ -83,6 +84,8 @@ def _case_out(c: dict, full=True) -> dict:
     out["share_url"] = f"{config.BASE_URL}/#/s/{c['share_token']}" if c["share_token"] else None
     out["share_cards"] = c["share_cards"]
     out["share_infographic"] = c["share_infographic"]
+    out["share_snapshot"] = c["share_snapshot"]
+    out["reviewed_at"] = db.loads(c["context_json"], {}).get("_reviewed")
     if full:
         out["materials"] = [m["kind"] for m in db.q("SELECT kind FROM case_materials WHERE case_id=?", (c["id"],))]
         out["package"] = db.loads(c["package_json"])
@@ -192,8 +195,9 @@ def restore(cid: str, vid: int, user=Depends(auth.current_user)):
 def share(cid: str, body: limits.ShareIn, user=Depends(auth.current_user)):
     c = _own_case(cid, user)
     token = (c["share_token"] or secrets.token_urlsafe(12)) if body.enabled else None
-    db.ex("UPDATE cases SET share_token=?, share_teaching_note=?, share_cards=?, share_infographic=? WHERE id=?",
-          (token, int(body.include_teaching_note), int(body.include_cards), int(body.include_infographic), cid))
+    db.ex("UPDATE cases SET share_token=?, share_teaching_note=?, share_cards=?, share_infographic=?, share_snapshot=? WHERE id=?",
+          (token, int(body.include_teaching_note), int(body.include_cards), int(body.include_infographic),
+           int(body.include_snapshot), cid))
     return {"share_url": f"{config.BASE_URL}/#/s/{token}" if token else None}
 
 
@@ -218,6 +222,10 @@ def shared(token: str):
         drawing = _material_content(c["id"], "infographic")
         if drawing:
             out["infographic"] = drawing
+    if c["share_snapshot"]:
+        overview = _material_content(c["id"], "snapshot")
+        if overview:
+            out["snapshot"] = overview
     return out
 
 
@@ -236,7 +244,7 @@ def _materials_out(c: dict) -> dict:
         r = rows.get(kind)
         out[kind] = r and {
             "status": r["status"], "error": r["error"], "notice": r["notice"], "updated_at": r["updated_at"],
-            "content": db.loads(r["content_json"]),
+            "content": db.loads(r["content_json"]), "can_undo": bool(r.get("previous_json")),
             "outdated": bool(r["content_json"]) and r["source_hash"] != current}
     return out
 
@@ -273,6 +281,113 @@ def make_materials(cid: str, body: limits.MaterialsIn, user=Depends(auth.current
     return _materials_out(_own_case(cid, user))
 
 
+MATERIAL_LISTS = {"cards": ("cards",), "classroom": ("quiz", "activities")}
+
+
+@router.delete("/api/cases/{cid}/materials/{kind}/items/{name}/{index}")
+def remove_material_item(cid: str, kind: str, name: str, index: int, user=Depends(auth.current_user)):
+    """Take one study card, quiz question or activity out of a material. The material before is kept for Undo."""
+    _own_case(cid, user)
+    if name not in MATERIAL_LISTS.get(kind, ()):
+        raise HTTPException(404, "That part cannot be removed.")
+    with db.tx(lock="quota:material"):
+        row = db.q1("SELECT status, content_json FROM case_materials WHERE case_id=? AND kind=?", (cid, kind))
+        content = db.loads(row["content_json"]) if row else None
+        items = (content or {}).get(name)
+        if not isinstance(items, list) or not 0 <= index < len(items):
+            raise HTTPException(404, "That item is no longer there. Refresh the page.")
+        if len(items) <= 1:
+            raise HTTPException(400, "A material needs at least one of these. Regenerate it instead.")
+        before = row["content_json"]
+        del items[index]
+        db.ex("UPDATE case_materials SET content_json=?, previous_json=?, updated_at=? WHERE case_id=? AND kind=?",
+              (db.dumps(content), before, db.now(), cid, kind))
+    return {"ok": True}
+
+
+@router.post("/api/cases/{cid}/materials/{kind}/undo")
+def undo_material(cid: str, kind: str, user=Depends(auth.current_user)):
+    """Bring back the version of a material from before its last change (and make that change the new undo)."""
+    _own_case(cid, user)
+    if kind not in materials.KINDS:
+        raise HTTPException(404, "Unknown material.")
+    with db.tx(lock="quota:material"):
+        row = db.q1("SELECT status, content_json, previous_json FROM case_materials WHERE case_id=? AND kind=?", (cid, kind))
+        if not row or not row["previous_json"]:
+            raise HTTPException(400, "There is nothing to undo.")
+        if row["status"] in ("queued", "running"):
+            raise HTTPException(409, "It is being written now. Try again when it has finished.")
+        db.ex("UPDATE case_materials SET content_json=?, previous_json=?, updated_at=? WHERE case_id=? AND kind=?",
+              (row["previous_json"], row["content_json"], db.now(), cid, kind))
+    return {"ok": True}
+
+
+@router.post("/api/cases/{cid}/reviewed")
+def mark_reviewed(cid: str, body: limits.ReviewedIn, user=Depends(auth.current_user)):
+    """The professor's own note that they have read the AI draft. It changes nothing for students."""
+    c = _own_case(cid, user)
+    ctx = db.loads(c["context_json"], {})
+    if body.reviewed:
+        ctx["_reviewed"] = db.now()
+    else:
+        ctx.pop("_reviewed", None)
+    db.ex("UPDATE cases SET context_json=? WHERE id=?", (db.dumps(ctx), cid))
+    return {"reviewed_at": ctx.get("_reviewed")}
+
+
+# --------------------------------------------------------------------------- anonymous totals for a student link
+
+def _today() -> str:
+    return time.strftime("%Y-%m-%d", time.gmtime())
+
+
+def _shared_case(token: str) -> dict:
+    c = db.q1("""SELECT c.id FROM cases c JOIN users u ON u.id=c.user_id
+                 WHERE c.share_token=? AND c.status='ready' AND u.disabled=0""", (token,))
+    if not c:
+        raise HTTPException(404, "This case link is no longer active.")
+    return c
+
+
+@router.post("/api/shared/{token}/hit")
+def shared_hit(token: str, body: limits.HitIn):
+    """Count one page being opened. Only a total per case, day and page is kept: no cookie, address or name."""
+    c = _shared_case(token)
+    security.rate_limit(f"hit:{c['id']}", 3000, 3600)
+    db.ex("""INSERT INTO share_hits (case_id,day,page,n) VALUES (?,?,?,1)
+             ON CONFLICT (case_id,day,page) DO UPDATE SET n = share_hits.n + 1""", (c["id"], _today(), body.page))
+    return {"ok": True}
+
+
+@router.post("/api/shared/{token}/clear")
+def shared_clear(token: str, body: limits.ClearIn):
+    """A student's answer to "Was this clear?", kept only as a count."""
+    c = _shared_case(token)
+    security.rate_limit(f"clear:{c['id']}", 300, 3600)
+    db.ex("""INSERT INTO share_clear (case_id,day,clear,n) VALUES (?,?,?,1)
+             ON CONFLICT (case_id,day,clear) DO UPDATE SET n = share_clear.n + 1""", (c["id"], _today(), int(body.clear)))
+    return {"ok": True}
+
+
+@router.get("/api/cases/{cid}/usage")
+def link_usage(cid: str, user=Depends(auth.current_user)):
+    """Totals for the professor: opens per day for two weeks, pages opened, and "was this clear?" answers."""
+    _own_case(cid, user)
+    since = time.strftime("%Y-%m-%d", time.gmtime(time.time() - 13 * 86400))
+    hits = db.q("SELECT day, page, n FROM share_hits WHERE case_id=? AND day>=?", (cid, since))
+    clear = db.q("SELECT clear, n FROM share_clear WHERE case_id=?", (cid,))
+    days: dict[str, int] = {}
+    pages: dict[str, int] = {}
+    for h in hits:
+        if h["page"] == "open":
+            days[h["day"]] = days.get(h["day"], 0) + h["n"]
+        else:
+            pages[h["page"]] = pages.get(h["page"], 0) + h["n"]
+    return {"days": [{"day": d, "opens": days[d]} for d in sorted(days)], "pages": pages,
+            "opens": sum(days.values()), "clear_yes": sum(x["n"] for x in clear if x["clear"]),
+            "clear_no": sum(x["n"] for x in clear if not x["clear"])}
+
+
 @router.get("/api/cases/{cid}/export")
 def export_docx(cid: str, part: str = "case", user=Depends(auth.current_user)):
     c = _own_case(cid, user)
@@ -289,6 +404,6 @@ def export_docx(cid: str, part: str = "case", user=Depends(auth.current_user)):
                                  author=user["name"])
     slug = re.sub(r"[^A-Za-z0-9]+", "-", c["title"]).strip("-")[:60] or "case"
     suffix = {"case": "", "tn": "-teaching-note", "all": "-full-package", "cards": "-study-cards",
-              "roleplay": "-role-play", "classroom": "-classroom"}.get(part, "")
+              "roleplay": "-role-play", "classroom": "-classroom", "snapshot": "-overview"}.get(part, "")
     return Response(data, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                     headers={"Content-Disposition": f'attachment; filename="{slug}{suffix}.docx"'})

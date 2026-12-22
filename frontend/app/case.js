@@ -85,14 +85,7 @@ function pollProgress(c, nav) {
 }
 
 // What went wrong, in words a teacher can act on. The original message stays available underneath.
-function plainReason(err) {
-  const e = String(err || "");
-  if (/429|rate|quota|limit|busy|overload|capacity|unavailable|50[234]/i.test(e)) return "The AI service was too busy, or it reached its limit. This usually clears within a few minutes.";
-  if (/timed? ?out|too long/i.test(e)) return "An AI service took too long to answer.";
-  if (/paywall|blocked|forbidden|403|read|fetch|extract|too short|empty/i.test(e)) return "Casewright could not read enough from the source you gave it.";
-  if (/key|auth|credential|provider|not set up|configured/i.test(e)) return "No AI service is available right now.";
-  return "Something went wrong while the case was being written.";
-}
+function plainReason(err) { return friendlyError(err); }
 
 function drawFailed(c) {
   app.innerHTML = `<div class="case-page gen">
@@ -158,6 +151,7 @@ function drawCase(c, tab = "case") {
       <h1>${esc(c.title)}</h1>
       <div class="case-meta">
         <span class="status" data-status="ready">${icon("check-circle", "sm")}<span>Ready</span></span>
+        ${c.share_url ? `<span class="chip shared">${icon("share", "sm")} Shared with students</span>` : ""}
         ${p.demo ? `<span class="chip sample">Sample (demo mode)</span>` : ""}${chips.join("")}
         ${c.updated_at ? `<span class="muted small">Updated ${esc(when(c.updated_at))}</span>` : ""}
       </div>
@@ -178,13 +172,14 @@ function drawCase(c, tab = "case") {
       </div>
     </header>
     ${(p.notices || []).length ? `<div class="case-notice no-print"><b>Please note:</b><ul>${p.notices.map((n) => `<li>${esc(n)}</li>`).join("")}</ul></div>` : ""}
-    <p class="small muted no-print draft-note">This is an AI-written draft. Check facts, figures and quotes before you teach or share it.</p>
+    ${c.reviewed_at ? `<p class="small muted no-print draft-note">${icon("check-circle", "sm")} You marked this case as reviewed on ${esc(when(c.reviewed_at))}. <button class="linkbtn" id="unreview" type="button">Undo</button></p>`
+      : `<div class="no-print draft-banner">${callout("warn", `<b>This is an AI-written draft.</b> Check the facts, figures and quotes before you teach or share it. <button class="btn small" id="markReviewed" type="button">${icon("check")} I have reviewed it</button>`)}</div>`}
     <div class="tabs no-print" role="group" aria-label="Parts of the case">${TABS.map(([k, l]) => `<button type="button" data-t="${k}" class="${k === tab ? "on" : ""}"${k === tab ? ` aria-current="true"` : ""}>${l}</button>`).join("")}</div>
     <div class="case-layout">
       <aside class="outline no-print" id="outlineBox" aria-label="On this page" hidden><p class="outline-title">On this page</p><ol id="outline"></ol></aside>
       <div class="case-main">
         <div id="editbar" class="editbar no-print" role="region" aria-label="Editing" hidden>
-          <p class="editbar-msg">${icon("edit")}<span><b>Editing.</b> <span id="editState" aria-live="polite">Click any highlighted text to change it. Nothing is saved until you press Save changes.</span></span></p>
+          <p class="editbar-msg">${icon("edit")}<span><b>Editing.</b> <span id="editState" aria-live="polite">Click any highlighted text to change it. Nothing is saved until you press Save changes.${c.share_url ? " The student link is on, so students see saved changes straight away." : ""}</span></span></p>
           <div class="editbar-actions"><button class="btn small" id="save" type="button">${icon("check")} Save changes</button><button class="btn ghost small" id="cancel" type="button">Discard</button></div>
         </div>
         <div id="pane"></div>
@@ -206,6 +201,9 @@ function drawCase(c, tab = "case") {
   $("#dl").onclick = () => { closeMenus(true); downloadDialog(); };
   $("#print").onclick = () => window.print();
   $("#more").onclick = moreDialog;
+  const review = (on) => async () => { try { const r = await api(`/api/cases/${c.id}/reviewed`, { method: "POST", json: { reviewed: on } }); state.case.reviewed_at = r.reviewed_at; drawCase(state.case, tab); announce(on ? "Marked as reviewed." : "Review mark removed."); } catch (e) { toast(e.message, true); } };
+  if ($("#markReviewed")) $("#markReviewed").onclick = review(true);
+  if ($("#unreview")) $("#unreview").onclick = review(false);
   $("#pane").addEventListener("input", () => { if (state.editing) $("#editState").textContent = "You have unsaved changes."; });
   drawPane(tab);
   $("#edit").hidden = !$("#pane [data-path]"); // only the tabs made of case text can be edited
@@ -216,7 +214,11 @@ function setEditing(on) {
   state.editing = on;
   $("#editbar").hidden = !on; $("#pane").classList.toggle("editing", on);
   $("#edit").disabled = on;
-  $$("#pane [data-path]").forEach((el) => (el.contentEditable = on ? "plaintext-only" : "false"));
+  $$("#pane [data-path]").forEach((el) => {
+    el.contentEditable = on ? "plaintext-only" : "false";
+    if (on) { el.setAttribute("role", "textbox"); el.setAttribute("aria-multiline", "true"); el.setAttribute("aria-label", "Edit: " + pathLabel(el.dataset.path)); }
+    else ["role", "aria-multiline", "aria-label"].forEach((a) => el.removeAttribute(a));
+  });
   if (on) { announce("Editing is on. Press Save changes when you are done."); $("#pane [data-path]")?.focus?.(); }
 }
 
@@ -227,8 +229,9 @@ function edLines(path, arr, ordered = false) {
   const t = ordered ? "ol" : "ul";
   return `<${t}>${(arr || []).map((x, i) => `<li>${ed(`${path}.${i}`, x, "span")}</li>`).join("")}</${t}>`;
 }
-function aiBox(part, placeholder) {
-  return `<div class="ai-box no-print"><label class="sr-only" for="aiInstr">Tell the AI what to change</label><input type="text" id="aiInstr" placeholder="${esc(placeholder)}" autocomplete="off"><button class="btn small" id="aiGo" data-part="${part}" type="button">${icon("sparkles")} Revise with AI</button></div>${aiNotice()}`;
+function aiBox(part, placeholder, note = "") {
+  const live = state.case?.share_url ? " The student link is on, so students see the revised text straight away. You can undo a revision." : "";
+  return `${note || live ? `<p class="small muted no-print ai-note">${esc(note)}${esc(live)}</p>` : ""}<div class="ai-box no-print"><label class="sr-only" for="aiInstr">Tell the AI what to change</label><input type="text" id="aiInstr" placeholder="${esc(placeholder)}" autocomplete="off"><button class="btn small" id="aiGo" data-part="${part}" type="button">${icon("sparkles")} Revise with AI</button></div>${aiNotice()}`;
 }
 
 // Numbers line up on the right. The first column is the row label, so it stays on the left.
@@ -249,7 +252,9 @@ function drawPane(tab) {
   const p = state.pkg, bp = p.blueprint || {}, n = p.narrative || {}, ex = p.exhibits || {}, tn = p.teaching_note || {};
   const pane = $("#pane");
   if (tab === "case") {
-    pane.innerHTML = aiBox("narrative", "e.g. Make the opening more dramatic, or add more detail about competitors") + `<div class="doc">
+    const qq = p.quality || {}, bad = (qq.checks || []).filter((x) => !x.passed).length, made = (qq.illustrative_elements || []).length;
+    pane.innerHTML = ((bad || made) ? `<div class="case-notice no-print">${bad ? `<b>${bad} quality check${bad === 1 ? "" : "s"} need${bad === 1 ? "s" : ""} attention.</b> ` : ""}${made ? `${made} detail${made === 1 ? " is" : "s are"} illustrative (invented by the AI). ` : ""}<button class="linkbtn" type="button" data-goto="quality">See the quality check</button></div>` : "")
+      + aiBox("narrative", "e.g. Make the opening more dramatic, or add more detail about competitors") + `<div class="doc">
       ${ed("blueprint.title", bp.title, "h2", "doc-title")}${bp.subtitle ? ed("blueprint.subtitle", bp.subtitle, "p", "subtitle") : ""}
       <div class="disclaimer">Prepared by ${esc(state.me.name)}${state.me.institution ? ", " + esc(state.me.institution) : ""}. This case was developed solely as the basis for class discussion. It is not intended to serve as an endorsement, source of primary data, or illustration of effective or ineffective management.</div>
       ${ed("narrative.opening", n.opening)}
@@ -271,7 +276,7 @@ function drawPane(tab) {
       ${e.note ? `<div class="ex-note">Note: ${ed(`exhibits.exhibits.${i}.note`, e.note, "span")}</div>` : ""}
       <div class="ex-note">Source: ${ed(`exhibits.exhibits.${i}.source`, e.source, "span")}</div>`).join("") || "<p>No exhibits.</p>"}</div>`;
   } else if (tab === "stakeholders") {
-    pane.innerHTML = aiBox("exhibits", "e.g. Add the perspective of a regulator, or of employees") + `<div class="doc"><h2 class="doc-title">Stakeholder perspectives</h2>${(ex.stakeholders || []).map((s, i) => `
+    pane.innerHTML = aiBox("exhibits", "e.g. Add the perspective of a regulator, or of employees", "Stakeholders are written together with the exhibits, so this revises both.") + `<div class="doc"><h2 class="doc-title">Stakeholder perspectives</h2>${(ex.stakeholders || []).map((s, i) => `
       <article class="stake">${ed(`exhibits.stakeholders.${i}.name`, s.name, "h3")}<div class="muted">${ed(`exhibits.stakeholders.${i}.role`, s.role, "span")} &middot; Influence: ${ed(`exhibits.stakeholders.${i}.influence`, s.influence, "span")}</div>
       <p><b>Interests:</b> ${ed(`exhibits.stakeholders.${i}.interests`, s.interests, "span")}</p>
       <p><b>Likely position:</b> ${ed(`exhibits.stakeholders.${i}.position`, s.position, "span")}</p>
@@ -314,6 +319,7 @@ function drawPane(tab) {
       <details><summary>Full source text</summary><div class="preview" style="max-height:500px">${esc(state.case.source_text)}</div></details></div>`;
   }
   buildOutline();
+  $$("[data-goto]").forEach((b) => (b.onclick = () => $(`.tabs button[data-t="${b.dataset.goto}"]`)?.click()));
   const go = $("#aiGo");
   if (go) {
     const run = async () => {
@@ -323,14 +329,37 @@ function drawPane(tab) {
       const nav = state.nav;
       busy(go, true, "Revising… (1-3 min)");
       try {
+        const was = structuredClone(state.pkg[go.dataset.part]);
         const r = await api(`/api/cases/${state.case.id}/refine`, { method: "POST", json: { part: go.dataset.part, instruction: instr } });
         state.pkg[r.part] = r.value;
         toast(r.demo ? "Demo mode: no changes were made." : "Done! Your case was revised. (Earlier version saved in History.)");
         const c = await api("/api/cases/" + state.case.id); if (nav === state.nav) drawCase(c, tab);
+        if (!r.demo && nav === state.nav) showRevision(c, r.part, was, r.value);
       } catch (e) { toast(e.message, true); busy(go, false); }
     };
     go.onclick = run; $("#aiInstr").onkeydown = (e) => e.key === "Enter" && run();
   }
+}
+
+// "What the AI changed": the places whose text is different, with the old text, and one click to undo.
+const pathLabel = (k) => k.split(".").map((s) => (/^\d+$/.test(s) ? String(+s + 1) : s.replace(/_/g, " "))).join(" \u203a ");
+function showRevision(c, part, before, after) {
+  const flat = (v, p = "") => (v && typeof v === "object" ? Object.entries(v).flatMap(([k, x]) => flat(x, p ? p + "." + k : k)) : [[p, String(v ?? "")]]);
+  const was = new Map(flat(before)), now = new Map(flat(after)), rows = [];
+  for (const [k, v] of now) if (was.get(k) !== v) rows.push([k, was.get(k) || "", v]);
+  for (const [k, v] of was) if (!now.has(k)) rows.push([k, v, ""]);
+  if (!rows.length) return;
+  modal(`<h2>What the AI changed</h2><p class="muted">${rows.length} place${rows.length === 1 ? "" : "s"} changed. The version before is also in History.</p>
+    <div class="rev-list">${rows.slice(0, 12).map(([k, o, n]) => `<div class="rev"><div class="small muted">${esc(pathLabel(k))}</div>${o ? `<p class="rev-old"><del>${esc(o.slice(0, 300))}</del></p>` : ""}${n ? `<p class="rev-new">${esc(n.slice(0, 300))}</p>` : ""}</div>`).join("")}${rows.length > 12 ? `<p class="muted small">\u2026and ${rows.length - 12} more.</p>` : ""}</div>
+    <div class="actions"><button class="btn ghost" id="revUndo" type="button">Undo this revision</button><button class="btn" data-close>Keep it</button></div>`);
+  $("#revUndo").onclick = async () => {
+    const b = $("#revUndo"); busy(b, true, "Undoing\u2026");
+    try {
+      const full = structuredClone((await api("/api/cases/" + c.id)).package); full[part] = before;
+      await api("/api/cases/" + c.id, { method: "PUT", json: { package: full, note: "Undid an AI revision" } });
+      closeModal(); toast("Revision undone."); viewCase(c.id);
+    } catch (e) { toast(e.message, true); busy(b, false); }
+  };
 }
 
 // The outline beside the case: its sections, exhibits and questions. Built from the headings that are on the page.
@@ -388,21 +417,35 @@ function shareDialog() {
   const opt = (id, on, label, hint) => `<label class="opt"><input type="checkbox" id="${id}" ${on ? "checked" : ""}><span>${label}${hint ? ` <span class="hint">${hint}</span>` : ""}</span></label>`;
   modal(`<h2>Share with students</h2>
     <p class="muted">Students open the link in any browser. No account needed. Anyone who has the link can see the case and exhibits, and the teaching note only if you tick it. Study cards and the infographic are included only if you tick them. Role-play briefs, quiz answers and the source are never shared. Review the case first.</p>
+    ${(() => {
+      const q = c.package?.quality || {}, bad = (q.checks || []).filter((x) => !x.passed);
+      return callout(bad.length || !c.reviewed_at ? "warn" : "info", `<b>Quality check: ${esc(q.overall_score ?? "not available")}${q.overall_score != null ? "/100" : ""}.</b> ${bad.length ? `${bad.length} check${bad.length === 1 ? "" : "s"} need${bad.length === 1 ? "s" : ""} attention: ${esc(bad.map((x) => x.name).join(", "))}.` : "All checks passed."}
+        ${c.reviewed_at ? "You have marked this case as reviewed." : "You have not marked this case as reviewed yet."} Students always see the current version, so changes you save later appear for them straight away.`);
+    })()}
     <p class="muted small">Turning the link off and on again creates a new link: links you have already handed out stop working.</p>
     ${opt("shOn", c.share_url, "Turn on the student link")}
     ${opt("shTn", c.share_teaching_note, "Also include the teaching note", "(only for co-instructors)")}
     ${opt("shCards", c.share_cards, "Also include the study cards", "(if you have made them)")}
     ${opt("shIg", c.share_infographic, "Also include the infographic", "(if you have made it)")}
+    ${opt("shSnap", c.share_snapshot, "Also include the case overview", "(if you have made it)")}
     <div id="shLink" class="share-link"></div>
+    <div id="shUsage" class="small muted" aria-live="polite"></div>
     <div class="actions"><button class="btn" id="shSave">Save</button><button class="btn ghost" data-close>Close</button></div>`);
   const show = (url) => {
     $("#shLink").innerHTML = url ? `<div class="row"><input type="text" readonly value="${esc(url)}" id="shUrl" aria-label="Student link"><button class="btn small" id="copy" style="flex:0 0 auto">${icon("copy")} Copy link</button></div><p class="small" style="margin:8px 0 0"><a href="${esc(url)}" target="_blank" rel="noopener">Preview what students see ${icon("external-link", "sm")}</a></p>` : `<p class="muted">The link is off.</p>`;
     if (url) $("#copy").onclick = () => { navigator.clipboard.writeText(url); toast("Link copied. Paste it into your LMS or email."); };
   };
   show(c.share_url);
+  if (c.share_url) api(`/api/cases/${c.id}/usage`).then((u) => {
+    const top = Math.max(1, ...u.days.map((d) => d.opens));
+    $("#shUsage").innerHTML = `<h3 class="small">How the link is being used</h3>${u.opens ? `<p>Opened <b>${u.opens}</b> time${u.opens === 1 ? "" : "s"} in the last 14 days.</p>
+      <div class="usage-bars" role="img" aria-label="Opens per day: ${esc(u.days.map((d) => d.day + " " + d.opens).join(", "))}">${u.days.map((d) => `<span title="${esc(d.day)}: ${d.opens}" style="height:${Math.max(8, Math.round((d.opens / top) * 100))}%"></span>`).join("")}</div>
+      ${u.clear_yes + u.clear_no ? `<p>${u.clear_yes} of ${u.clear_yes + u.clear_no} students said the case was clear.</p>` : ""}` : "<p>No one has opened the link yet.</p>"}
+      <p>Only totals are counted. No names, cookies or addresses are stored.</p>`;
+  }).catch(() => {});
   $("#shSave").onclick = async () => {
-    const r = await api(`/api/cases/${c.id}/share`, { method: "POST", json: { enabled: $("#shOn").checked, include_teaching_note: $("#shTn").checked, include_cards: $("#shCards").checked, include_infographic: $("#shIg").checked } });
-    c.share_url = localUrl(r.share_url); c.share_teaching_note = $("#shTn").checked; c.share_cards = $("#shCards").checked; c.share_infographic = $("#shIg").checked; show(c.share_url); toast(r.share_url ? "Student link is on." : "Student link turned off.");
+    const r = await api(`/api/cases/${c.id}/share`, { method: "POST", json: { enabled: $("#shOn").checked, include_teaching_note: $("#shTn").checked, include_cards: $("#shCards").checked, include_infographic: $("#shIg").checked, include_snapshot: $("#shSnap").checked } });
+    c.share_url = localUrl(r.share_url); c.share_teaching_note = $("#shTn").checked; c.share_cards = $("#shCards").checked; c.share_infographic = $("#shIg").checked; c.share_snapshot = $("#shSnap").checked; show(c.share_url); toast(r.share_url ? "Student link is on." : "Student link turned off.");
   };
 }
 

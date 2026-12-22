@@ -272,22 +272,78 @@ def test_infographic_keeps_only_numbers_from_the_case():
     kept = materials.panels(data, known)
     assert [p["type"] for p in kept] == ["chart", "options"]  # "figures" is left with one item
     assert [x["value"] for x in kept[0]["items"]] == ["120000", "150"]
-    assert materials.problems("infographic", {"title": "t", "takeaway": "t", **data}, [], known) == []
-    assert materials.problems("infographic", {"title": "t", "takeaway": "t", "panels": data["panels"][1:2]}, [], known)
+    head = {"title": "t", "question": "q", "takeaway": "t"}
+    data["panels"].append(panel("timeline", ("2024", "", "Began"), ("2025", "", "Grew")))
+    assert materials.problems("infographic", {**head, **data}, [], known) == []
+    assert materials.problems("infographic", {**head, "panels": data["panels"][1:2]}, [], known)
+
+
+def test_infographic_blocks_for_the_students_task():
+    data = {"panels": [panel("problem", ("The dilemma", "", "Grow or protect margin?")),
+                       panel("task", ("Your challenge", "", "Take the CEO's position.")),
+                       panel("constraints", ("Money", "", "Limited"))]}
+    kept = materials.panels(data, set())
+    assert [p["type"] for p in kept] == ["problem", "task"]  # one item is enough for a statement, not for a list
 
 
 def test_infographic_uses_the_visual_job_without_the_teaching_note(monkeypatch):
     seen = {}
 
     def fake(system, user, schema, *, job, check, **kw):
-        data = {"title": "t", "takeaway": "t", "panels": [
-            panel("options", ("A", "", "x"), ("B", "", "y")), panel("stakeholders", ("C", "", "x"), ("D", "", "y"))]}
+        data = {"title": "t", "question": "q", "takeaway": "t", "panels": [
+            panel("options", ("A", "", "x"), ("B", "", "y")), panel("stakeholders", ("C", "", "x"), ("D", "", "y")),
+            panel("problem", ("Dilemma", "", "x"))]}
         seen.update(job=job, user=user, problems=check(data))
         return data
 
     monkeypatch.setattr(llm, "call_json", fake)
-    assert len(materials.generate("infographic", PACKAGE, {})["panels"]) == 2
+    assert len(materials.generate("infographic", PACKAGE, {})["panels"]) == 3
     assert seen["job"] == "visual" and seen["problems"] == [] and "model_answer" not in seen["user"]
+
+
+def test_snapshot_keeps_only_numbers_from_the_case_and_never_the_teaching_note(model):
+    reply = demo.materials("snapshot", PACKAGE)
+    for f in reply["facts"]:
+        f["value"] = ""  # the demo's sample numbers are not in this test case
+    reply["facts"] += [{"fact": "Sales fell 73% last year.", "value": "73%", "basis": "Opening"},
+                       {"fact": "Stores closed.", "value": "", "basis": "nowhere"}]
+    prompts = model(reply)
+    out = materials.generate("snapshot", PACKAGE, {})
+    assert "73%" not in json.dumps(out) and len(out["facts"]) == 5
+    assert out["facts"][-1]["basis"] == "" and "model_answer" not in prompts[0]
+    assert materials.problems("snapshot", reply, [], None) == []
+
+
+def test_numbers_in_the_free_text_must_come_from_the_case():
+    good = demo.materials("snapshot", PACKAGE)
+    known = materials._numbers("Sales were 120 in 2025.")
+    assert not any("not in the case" in x for x in materials.problems("snapshot", good, ["Opening"], None))
+    bad = dict(good, situation="Sales fell 73% last year.")
+    assert any("not in the case" in x for x in materials.problems("snapshot", bad, ["Opening"], known))
+    ok = dict(good, situation="Sales were 120 in 2025.", before_class=["Why?"])
+    assert not any("not in the case" in x for x in materials.problems("snapshot", ok, ["Opening"], known))
+
+
+def test_snapshot_with_too_few_facts_is_refused():
+    bad = demo.materials("snapshot", PACKAGE)
+    bad["facts"] = bad["facts"][:2]
+    assert materials.problems("snapshot", bad, ["Opening"], None)
+
+
+def test_snapshot_is_shared_only_when_ticked_and_exports(user_client, ready_case):
+    user_client.post(f"/api/cases/{ready_case}/materials", json={"kinds": ["snapshot"]})
+    wait(user_client, ready_case)
+
+    def shared(**options):
+        r = user_client.post(f"/api/cases/{ready_case}/share", json={"enabled": True, **options})
+        return user_client.get("/api/shared/" + r.json()["share_url"].split("/s/")[1]).json()
+
+    assert "snapshot" not in shared()
+    out = shared(include_snapshot=True)
+    assert out["snapshot"]["facts"] and "model_answer" not in json.dumps(out)
+    assert user_client.get(f"/api/cases/{ready_case}").json()["share_snapshot"] == 1
+    r = user_client.get(f"/api/cases/{ready_case}/export?part=snapshot")
+    assert r.status_code == 200 and "overview" in r.headers["content-disposition"]
 
 
 @pytest.mark.parametrize("kind", ["cards", "roleplay", "classroom"])
@@ -360,3 +416,52 @@ def test_revision_keeps_edits_saved_while_it_ran(user_client, ready_case, monkey
     package = user_client.get(url).json()["package"]
     assert package["narrative"]["opening"] == "Revised"
     assert package["teaching_note"]["synopsis"] == "Saved while the AI was working"
+
+
+# --------------------------------------------------------------------------- review, undo and anonymous link totals
+
+def test_remove_an_item_then_undo(user_client, ready_case):
+    user_client.post(f"/api/cases/{ready_case}/materials", json={"kinds": ["cards", "classroom"]})
+    wait(user_client, ready_case)
+    before = user_client.get(f"/api/cases/{ready_case}/materials").json()
+    n = len(before["cards"]["content"]["cards"])
+    assert user_client.delete(f"/api/cases/{ready_case}/materials/cards/items/cards/0").status_code == 200
+    after = user_client.get(f"/api/cases/{ready_case}/materials").json()["cards"]
+    assert len(after["content"]["cards"]) == n - 1 and after["can_undo"]
+    assert user_client.post(f"/api/cases/{ready_case}/materials/cards/undo").status_code == 200
+    assert len(user_client.get(f"/api/cases/{ready_case}/materials").json()["cards"]["content"]["cards"]) == n
+    assert user_client.delete(f"/api/cases/{ready_case}/materials/cards/items/cards/999").status_code == 404
+    assert user_client.delete(f"/api/cases/{ready_case}/materials/cards/items/secrets/0").status_code == 404
+    assert user_client.post(f"/api/cases/{ready_case}/materials/roleplay/undo").status_code == 400
+
+
+def test_regenerating_keeps_the_last_version_for_undo(user_client, ready_case):
+    user_client.post(f"/api/cases/{ready_case}/materials", json={"kinds": ["snapshot"]})
+    wait(user_client, ready_case)
+    assert not user_client.get(f"/api/cases/{ready_case}/materials").json()["snapshot"]["can_undo"]
+    user_client.post(f"/api/cases/{ready_case}/materials", json={"kinds": ["snapshot"], "replace": True})
+    wait(user_client, ready_case)
+    assert user_client.get(f"/api/cases/{ready_case}/materials").json()["snapshot"]["can_undo"]
+
+
+def test_mark_a_case_reviewed(user_client, ready_case):
+    assert user_client.get(f"/api/cases/{ready_case}").json()["reviewed_at"] is None
+    assert user_client.post(f"/api/cases/{ready_case}/reviewed", json={"reviewed": True}).json()["reviewed_at"]
+    assert user_client.get(f"/api/cases/{ready_case}").json()["reviewed_at"]
+    user_client.post(f"/api/cases/{ready_case}/reviewed", json={"reviewed": False})
+    assert user_client.get(f"/api/cases/{ready_case}").json()["reviewed_at"] is None
+
+
+def test_link_totals_are_anonymous_and_only_for_the_owner(user_client, ready_case, client):
+    r = user_client.post(f"/api/cases/{ready_case}/share", json={"enabled": True})
+    token = r.json()["share_url"].split("/s/")[1]
+    for page in ("open", "open", "case"):
+        assert client.post(f"/api/shared/{token}/hit", json={"page": page}).status_code == 200
+    assert client.post(f"/api/shared/{token}/clear", json={"clear": True}).status_code == 200
+    assert client.post(f"/api/shared/{token}/hit", json={"page": "../../etc"}).status_code == 422
+    assert client.post("/api/shared/nope/hit", json={"page": "open"}).status_code == 404
+    usage = user_client.get(f"/api/cases/{ready_case}/usage").json()
+    assert usage["opens"] == 2 and usage["pages"] == {"case": 1} and usage["clear_yes"] == 1 and usage["clear_no"] == 0
+    assert set(usage) == {"days", "pages", "opens", "clear_yes", "clear_no"}  # no identifiers of any kind
+    client.cookies.clear()  # the same client was signed in: now it is a stranger
+    assert client.get(f"/api/cases/{ready_case}/usage").status_code in (401, 403)

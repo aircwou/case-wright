@@ -102,7 +102,7 @@ def install(app: FastAPI) -> None:
     app.add_middleware(_BodyLimit)
 
 
-MaterialKind = Literal["cards", "roleplay", "classroom", "infographic"]
+MaterialKind = Literal["cards", "roleplay", "classroom", "infographic", "snapshot"]
 
 
 class CaseIn(BaseModel):
@@ -112,7 +112,7 @@ class CaseIn(BaseModel):
     title: TitleStr = ""
     context: ContextDict = {}
     analysis: AnalysisDict | None = None
-    materials: list[MaterialKind] = Field([], max_length=4)
+    materials: list[MaterialKind] = Field([], max_length=5)
 
 
 class SaveIn(BaseModel):
@@ -131,10 +131,26 @@ class ShareIn(BaseModel):
     include_teaching_note: bool = False
     include_cards: bool = False
     include_infographic: bool = False
+    include_snapshot: bool = False
+
+
+SharePage = Literal["open", "start", "case", "exhibits", "people", "infographic", "cards", "decide", "note"]
+
+
+class HitIn(BaseModel):
+    page: SharePage
+
+
+class ClearIn(BaseModel):
+    clear: bool
+
+
+class ReviewedIn(BaseModel):
+    reviewed: bool
 
 
 class MaterialsIn(BaseModel):
-    kinds: list[MaterialKind] = Field(min_length=1, max_length=4)
+    kinds: list[MaterialKind] = Field(min_length=1, max_length=5)
     replace: bool = False
 
 

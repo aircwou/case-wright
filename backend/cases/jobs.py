@@ -236,7 +236,9 @@ def run_material(case_id: str, kind: str) -> None:
             with llm.attribution(user_id=case["user_id"], case_id=case_id):
                 content = materials.generate(kind, package, db.loads(case["context_json"], {}))
             who = llm.answered_by.get() or who
+        before = db.q1("SELECT content_json FROM case_materials WHERE case_id=? AND kind=?", (case_id, kind)) or {}
         _set_material(case_id, kind, status="ready", content_json=db.dumps(content),
+                      previous_json=before.get("content_json") or None,
                       source_hash=materials.source_hash(package), **who)
         _waits.pop(key, None)
     except llm.AIError as e:

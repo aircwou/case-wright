@@ -121,6 +121,16 @@ const store = {
   set(k, v) { try { localStorage.setItem("cw:" + k, JSON.stringify(v)); return true; } catch { return false; } },
   del(k) { try { localStorage.removeItem("cw:" + k); } catch { /* ignore */ } },
 };
+// What went wrong, in words a teacher can act on. Whole words only ("generate" is not "rate", "already" is not "read").
+// With `keep`, a message that matches nothing is returned as it came; otherwise a general sentence is.
+function friendlyError(err, keep = false) {
+  const e = String(err || "");
+  if (/\b(429|rate[ _-]?limit\w*|quota|limit|busy|overload\w*|capacity|unavailable|50[234])\b/i.test(e)) return "The AI service was too busy, or it reached its limit. This usually clears within a few minutes.";
+  if (/\b(timed? ?out|too long)\b/i.test(e)) return "An AI service took too long to answer.";
+  if (/\b(paywall\w*|blocked|forbidden|403|could not read|cannot read|fetch\w*|extract\w*|too short|empty)\b/i.test(e)) return "Casewright could not read enough from the source you gave it.";
+  if (/\b(api key|auth\w*|credential\w*|provider|not set up|not configured)\b/i.test(e)) return "No AI service is available right now.";
+  return keep && e ? e : "Something went wrong while the case was being written.";
+}
 // Ask before something is lost. Uses the shared dialog when it is there, the browser's own box otherwise.
 async function ask(message, { title = "Are you sure?", confirmLabel = "Delete", danger = true } = {}) {
   const u = ui();

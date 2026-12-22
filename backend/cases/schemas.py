@@ -116,10 +116,21 @@ CLASSROOM_SCHEMA = obj({
 
 INFOGRAPHIC_SCHEMA = obj({
     "title": S,
+    "question": S,
     "takeaway": S,
     "panels": {"type": "array", "items": obj({
         "type": S, "title": S, "items": {"type": "array", "items": obj({"label": S, "value": S, "detail": S})},
     })},
+})
+
+SNAPSHOT_SCHEMA = obj({
+    "title": S,
+    "situation": S,
+    "decision": S,
+    "facts": {"type": "array", "items": obj({"fact": S, "value": S, "basis": S})},
+    "stakeholders": {"type": "array", "items": obj({"name": S, "wants": S})},
+    "before_class": SL,
+    "check": {"type": "array", "items": obj({"question": S, "answer": S, "basis": S})},
 })
 
 # Case ideas suggested from the latest news about a topic (ai.suggest_case_ideas).

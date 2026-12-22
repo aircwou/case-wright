@@ -261,7 +261,7 @@ def run_js(scenario):
     if not node:
         pytest.skip("Node.js is not installed")
     script = HARNESS.replace("SCENARIO", textwrap.dedent(scenario))
-    r = subprocess.run([node, "-e", script, str(FRONTEND)], capture_output=True, text=True, timeout=30)
+    r = subprocess.run([node, "-e", script, str(FRONTEND)], capture_output=True, text=True, encoding="utf-8", timeout=30)
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout)
 
@@ -320,7 +320,7 @@ def test_student_pages_remember_progress_and_sort_exhibits():
     const order = () => { run("sortTable(th)"); return rows.map((x) => x.cells[0].textContent).join(" "); };
     out.sorted = [order(), order(), order()];
     """)
-    assert out["first"] == "Page 1 of 4 · 1 visited" and out["second"] == "Page 3 of 4 · 2 visited"
+    assert out["first"] == "Page 1 of 4 \u00b7 1 finished" and out["second"] == "Page 3 of 4 \u00b7 2 finished"
     assert out["fetches"] == 1  # changing page does not load the case again
     assert out["pages"] == ["start", "case", "exhibits", "decide"]
     assert out["sorted"] == ["35 310 1,000", "1,000 310 35", "1,000 35 310"]
@@ -468,7 +468,7 @@ def test_admin_shows_invitation_codes_and_temporary_passwords():
     node = shutil.which("node")
     if not node:
         pytest.skip("Node.js is not installed")
-    r = subprocess.run([node, "-e", ADMIN_HARNESS, str(FRONTEND)], capture_output=True, text=True, timeout=30)
+    r = subprocess.run([node, "-e", ADMIN_HARNESS, str(FRONTEND)], capture_output=True, text=True, encoding="utf-8", timeout=30)
     assert r.returncode == 0, r.stderr
     out = json.loads(r.stdout)
     assert out["invitation"]["values"] == ["https://x.example/#/register/THE-CODE", "THE-CODE"]

@@ -60,6 +60,8 @@ function bindIdeasBox() {
   $$("#ideas [data-pick]").forEach((b) => (b.onclick = () => pickIdea(w.ideas[Number(b.dataset.pick)], b)));
 }
 
+// A made-up story (no real company) for a first try.
+const EXAMPLE_ARTICLE = "Harbour Fresh, a regional grocery chain with 40 stores in three coastal states, has watched its loyalty programme lose members for six quarters in a row. The chain launched the programme in 2021 and now counts 1.2 million members, but only 45 percent bought anything in the last 90 days, down from 61 percent two years ago. Last year a national discount rival opened eleven stores within ten kilometres of Harbour Fresh locations and began offering free home delivery. Harbour Fresh's chief customer officer, Meera Rao, has three weeks before the board meets. Her team has proposed three options: refresh the twelve oldest stores at a cost of 90 crore, cut prices on 300 everyday items and accept a lower margin, or launch home delivery from existing stores with a new delivery team. Each option helps one problem and worsens another, and the board has asked her to recommend one.";
 const ideasHtml = (list) => list.length ? `<h3 class="picks-title">Three cases you could write</h3><div class="picks">${list.map((x, i) => `<article class="pick">
     <span class="pick-no" aria-hidden="true">${i + 1}</span>
     <div><h4>${esc(x.title)}</h4>
@@ -146,7 +148,9 @@ function drawSourceInput() {
       <div class="field"><label for="txt">What you said <span class="hint">(you can correct it here)</span></label><textarea id="txt" rows="8" placeholder="For example: A major Indian retail company is struggling with declining customer loyalty despite expanding its digital presence…" aria-describedby="txt-hint txt-err">${esc(w.text || "")}</textarea>${errSlot("txt")}<div class="hint" id="txt-hint">Mention the company or industry, what happened, the numbers you know, and the decision the manager faces. ${SR ? "Live dictation uses your browser's speech service, which may send the audio to the browser maker." : ""}</div></div>`;
     if (SR) setupDictation(SR);
   } else {
-    box.innerHTML = `<div class="field"><label for="txt">Paste the article text or type your notes</label><textarea id="txt" rows="12" placeholder="Paste text here…" aria-describedby="txt-hint txt-err">${esc(w.text || "")}</textarea><div class="hint" id="txt-hint">At least a few sentences, 200 characters or more.</div>${errSlot("txt")}</div>`;
+    box.innerHTML = `<div class="field"><label for="txt">Paste the article text or type your notes</label><textarea id="txt" rows="12" placeholder="Paste text here…" aria-describedby="txt-hint txt-err">${esc(w.text || "")}</textarea><div class="hint" id="txt-hint">At least a few sentences, 200 characters or more.</div>${errSlot("txt")}</div>
+      <p><button type="button" class="btn ghost small" id="useExample">${icon("sparkles")} Try an example article</button> <span class="hint">Fills the box with a short made-up story, so you can see how Casewright works.</span></p>`;
+    $("#useExample").onclick = () => { $("#txt").value = EXAMPLE_ARTICLE; w.text = EXAMPLE_ARTICLE; setErr("txt", ""); queueDraft(); $("#txt").focus(); announce("An example article was added."); };
   }
   for (const [id, key] of [["#url", "url"], ["#txt", "text"]]) { const el = $(id); if (el) el.oninput = () => { w[key] = el.value; setErr(id.slice(1), ""); queueDraft(); }; }
 }
@@ -215,7 +219,7 @@ function drawContextStep() {
         <div class="row">${selectField("geography", "Geography", "", sc.geography)}
           <div class="field"><label for="c_disguise">Company names</label><select id="c_disguise"><option value="no">Use real names from the source</option><option value="yes">Disguise the company (change names)</option></select></div></div>
         <div class="row">
-          <div class="field"><label for="c_course">Course</label><input type="text" id="c_course" placeholder="e.g. Marketing Management, Term 2"></div>
+          <div class="field"><label for="c_course">Course <span class="hint">(remembered for your next case)</span></label><input type="text" id="c_course" placeholder="e.g. Marketing Management, Term 2"></div>
           <div class="field"><label for="c_language">Language</label><input type="text" id="c_language" value="English" list="l_lang"><datalist id="l_lang"><option value="English"><option value="Hindi"><option value="Spanish"><option value="French"><option value="German"><option value="Arabic"></datalist></div></div>
         <div class="field"><label for="c_focus">Anything else the case should emphasise?</label>
           <textarea id="c_focus" rows="3" placeholder="e.g. Make students calculate customer lifetime value. Focus on ethical trade-offs."></textarea></div>
@@ -226,12 +230,14 @@ function drawContextStep() {
       <div class="actions"><button class="btn ghost" id="back" type="button">${icon("arrow-left")} Back</button><button class="btn" id="go" type="button">Write my case</button><button class="btn quiet" id="over" type="button">Start over</button></div>
     </div>`;
   w.step = 2;
+  const saved = store.get("defaults") || {};
   const typed = $$("#context [id^=c_], #context input[name=material]");
   const slot = (el) => (el.type === "checkbox" ? "m_" + el.value : el.id);
   w.fields ||= {};
   typed.forEach((el) => {
     const box = el.type === "checkbox", key = slot(el);
     if (key in w.fields) el[box ? "checked" : "value"] = w.fields[key];
+    else if (!box && saved[key]) el.value = saved[key]; // the course settings used last time
     el.oninput = () => { w.fields[key] = box ? el.checked : el.value; queueDraft(); };
   });
   // A field that was changed inside the closed section must stay visible.
@@ -247,6 +253,7 @@ function drawContextStep() {
     const b = $("#go"); busy(b, true, "Starting…");
     try {
       const r = await api("/api/cases", { method: "POST", json: { source_kind: s.kind, source_ref: s.ref || "", source_text: s.text, title: g("title"), context: ctx, analysis: s.analysis || null, materials: chosenMaterials() } });
+      store.set("defaults", { c_audience: ctx.audience, c_length: ctx.length, c_language: ctx.language, c_course: ctx.course });
       clearTimeout(draftTimer); store.del("draft:" + state.me.id);
       state.wizard = null;
       location.hash = "#/case/" + r.id;

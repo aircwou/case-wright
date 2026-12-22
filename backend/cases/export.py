@@ -81,10 +81,19 @@ def build_material_docx(title: str, kind: str, content: dict) -> bytes:
                 doc.add_paragraph(f"From: {c['basis']}").runs[0].font.size = Pt(9)
     elif kind == "infographic":  # the words only: the graphics are downloaded as images from the page
         doc.add_heading(m["title"], 0)
+        _paras(doc, m.get("question", ""))
         _paras(doc, m["takeaway"])
         for panel in m["panels"]:
             _bullets(doc, panel["title"], [" - ".join(filter(None, (x["label"], x["value"], x["detail"])))
                                            for x in panel["items"]], 1)
+    elif kind == "snapshot":
+        doc.add_heading(f"Overview: {m['title']}", 0)
+        doc.add_heading("The situation", 1); _paras(doc, m["situation"])
+        doc.add_heading("The decision", 1); _paras(doc, m["decision"])
+        _bullets(doc, "Key facts", [" - ".join(filter(None, (f["fact"], f["value"]))) for f in m["facts"]], 1)
+        _bullets(doc, "Who is involved", [f"{s['name']}: {s['wants']}" for s in m["stakeholders"]], 1)
+        _bullets(doc, "Think about before class", m["before_class"], 1)
+        _bullets(doc, "Check your reading", [f"{q['question']} {q['answer']}" for q in m.get("check", [])], 1)
     elif kind == "roleplay":
         doc.add_heading(m["title"], 0)
         doc.add_paragraph(f"Role-play for: {title}")

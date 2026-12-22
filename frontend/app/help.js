@@ -27,9 +27,11 @@ window.HELP = [
       <li><b>Study cards</b>: revision cards with answers to reveal. You can share them with students.</li>
       <li><b>Role-play</b>: roles with private briefs, a timed flow, debrief questions and evaluation criteria.</li>
       <li><b>Classroom materials</b>: activities, debates, a quiz with answers and reflection questions.</li>
-      <li><b>Infographic</b>: key figures, a chart, a timeline and the options as graphics. Print it or save it as a PDF. The Word file holds the words only, and the infographic also has a plain-text version under it. Numbers that are not in the case are left out. You can include it in the student link.</li>
+      <li><b>Case overview</b>: a one-page summary of the situation, the decision, the key facts and who is involved, with questions to think about before class. It never gives an answer. You can include it in the student link, where it is the first thing students see.</li>
+      <li><b>Infographic</b>: key figures, a chart, a timeline, the stakeholders and the options as graphics. Students can choose up to six blocks, open the poster full screen (one page on a laptop, a tall poster on a phone) and print it as a single page. The Word file holds the words only, and the infographic also has a plain-text version under it. Numbers that are not in the case are left out. You can include it in the student link.</li>
     </ul>
-    <p>View, print or download each one as a Word file. <b>Regenerate</b> replaces it with a new version; to change the wording yourself, edit the Word file. The case is never changed.</p>
+    <p>View, print or download each one as a Word file. <b>Regenerate</b> replaces it with a new version. You can remove a single card, quiz question or activity, and <b>Undo last change</b> brings the earlier version back. The case is never changed.</p>
+    <p><b>What students see.</b> The student link opens on the overview with a <b>Start the case</b> button and a one-line “first instinct” box. Pages count as finished when the student reaches the end, a short <b>Check your reading</b> step helps them test themselves, and they can set text size and spacing. Everything they write stays in their browser. You can see totals only (how many times the link was opened, which pages, and how many said the case was clear) in the share window. No names, cookies or addresses are stored. Mark the case as <b>reviewed</b> once you have read it, and remember that students see saved changes straight away.</p>
     <div class="callout info"><svg class="icon" aria-hidden="true"><use href="/static/shared/icons.svg#i-info"/></svg><div>These are AI-written drafts. Check them before class.</div></div>` },
 
   { id: "create", title: "Create a case (Method 1)", html: `
@@ -99,7 +101,7 @@ window.HELP = [
     </ol>
     <p>After that, Casewright checks the news <b>every 6 hours</b>, scores each new story for case-worthiness, and sends you an email and an Inbox message with the best ones.</p>
     <h2>Turning an idea into a case</h2>
-    <p>Each idea shows a score, the headline, a possible dilemma and the reason it scored well. Click <b>Draft as case</b> to start writing. If the news site blocks reading, Casewright researches the event from other reputable reports. Click <b>Not interested</b> to hide an idea.</p>
+    <p>Each idea shows a score, the headline, a possible dilemma and the reason it scored well. Click <b>Write this case</b> to start writing. If the news site blocks reading, Casewright researches the event from other reputable reports. Click <b>Not interested</b> to hide an idea.</p>
     <div class="callout info"><svg class="icon" aria-hidden="true"><use href="/static/shared/icons.svg#i-info"/></svg><div>Getting too many ideas? Edit the watchlist and raise the minimum score. Too few? Add more keywords or lower the score.</div></div>` },
 
   { id: "procedure", title: "Working procedure (checklist)", html: `
@@ -107,7 +109,7 @@ window.HELP = [
     <h3>A. Create</h3><ol><li>Identify an event where an organisation faces a decision.</li><li>New case → choose source → Continue.</li><li>Check context, set length and audience → Write my case.</li><li>Wait 3 to 8 minutes (Inbox tells you when it's ready).</li></ol>
     <h3>B. Review</h3><ol><li>Read the whole case.</li><li>Read the Quality check, especially the illustrative details.</li><li>Spot-check figures on the Source tab and the Exhibits.</li><li>Fix by hand (Edit) or with Revise with AI.</li><li>Adjust the teaching note's session plan to your class length.</li></ol>
     <h3>C. Share</h3><ol><li>Share with students → turn on link → copy into your LMS. Or download the Word file.</li><li>Download the teaching note for yourself.</li><li>Turn off the link after the course.</li></ol>
-    <h3>D. Case ideas</h3><ol><li>Create a watchlist → Check now.</li><li>Read emailed digests every 6 hours.</li><li>Draft as case → continue with B and C.</li></ol>
+    <h3>D. Case ideas</h3><ol><li>Create a watchlist → Check now.</li><li>Read emailed digests every 6 hours.</li><li>Write this case → continue with B and C.</li></ol>
     <div class="callout info"><svg class="icon" aria-hidden="true"><use href="/static/shared/icons.svg#i-info"/></svg><div><b>Academic integrity:</b> never present an illustrative (invented) quote or number as a real fact. Keep the label or replace it with verified information.</div></div>` },
 
   { id: "faq", title: "Questions and problems", html: `

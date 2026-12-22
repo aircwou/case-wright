@@ -186,18 +186,42 @@ def materials(kind: str, pkg: dict) -> dict:
     if kind == "infographic":
         def items(*rows):
             return [{"label": a, "value": b, "detail": c} for a, b, c in rows]
-        return {"title": title, "takeaway": "(Demo mode) Sample figures, not taken from the case.", "panels": [
-            {"type": "figures", "title": "Key figures", "items": items(
-                ("Stores", "40", "Across three states"), ("Annual sales", "120 crore", "Last financial year"),
-                ("Shoppers lost", "18%", "Compared with a year earlier"))},
-            {"type": "chart", "title": "Sales (crore)", "items": items(
-                ("FY2023", "110", ""), ("FY2024", "134", ""), ("FY2025", "120", ""))},
-            {"type": "timeline", "title": "How it happened", "items": items(
-                ("2021", "", "Loyalty programme launched"), ("2023", "", "A rival opens nearby"),
-                ("2025", "", "The board asks for a plan"))},
-            {"type": "options", "title": "Options", "items": items(
-                ("Refresh stores", "", "Costly and slow"), ("Cut prices", "", "Hurts margin"),
-                ("Home delivery", "", "New skills needed"))}]}
+        def panel(type_, name, *rows):
+            return {"type": type_, "title": name, "items": items(*rows)}
+        return {"title": title, "question": "(Demo mode) How can the company win its shoppers back without hurting margin?",
+                "takeaway": "(Demo mode) Sample figures, not taken from the case.", "panels": [
+            panel("snapshot", "Company snapshot", ("Industry", "Grocery retail", ""), ("Stores", "40", ""), ("Region", "Three states", "")),
+            panel("timeline", "Background", ("2021", "", "Loyalty programme launched"), ("2023", "", "A rival opens nearby"),
+                  ("2025", "", "The board asks for a plan")),
+            panel("situation", "The situation now", ("Footfall is falling", "", "Fewer visits each month"),
+                  ("A rival is nearby", "", "Lower prices, newer stores"), ("Board deadline", "", "A plan is due in three weeks")),
+            panel("problem", "The central problem", ("Win shoppers back or protect margin?", "", "Each fix for one hurts the other.")),
+            panel("figures", "Key facts and figures", ("Stores", "40", "Across three states"), ("Annual sales", "120 crore", "Last financial year"),
+                  ("Shoppers lost", "18%", "Compared with a year earlier")),
+            panel("chart", "Sales (crore)", ("FY2023", "110", ""), ("FY2024", "134", ""), ("FY2025", "120", "")),
+            panel("stakeholders", "Who is affected", ("Shoppers", "", "Fair prices and service"), ("Store staff", "", "Secure jobs"),
+                  ("The board", "", "A credible plan")),
+            panel("challenges", "Key challenges", ("Falling loyalty", "", "Members buy less"), ("Thin margins", "", "Little room to cut prices"),
+                  ("Old stores", "", "Costly to refresh")),
+            panel("options", "Choices and trade-offs", ("Refresh stores", "", "Better visits; costly and slow"),
+                  ("Cut prices", "", "Quick; hurts margin"), ("Home delivery", "", "New reach; new skills needed")),
+            panel("constraints", "Constraints", ("Money", "", "Limited budget this year"), ("Time", "", "Board meets in three weeks"),
+                  ("Capability", "", "No delivery team yet")),
+            panel("task", "Your challenge", ("Your challenge", "", "Take the CEO's position and propose a practical way forward.")),
+            panel("output", "What to present", ("Recommendation", "", "Which option, and why"), ("Justification", "", "Evidence from the exhibits"),
+                  ("Plan", "", "First 90 days and how to measure success"))]}
+    if kind == "snapshot":
+        return {"title": title, "situation": "(Demo mode) A short, plain summary of the situation would appear here.",
+                "decision": "(Demo mode) Who must decide what, and the main tension, without a recommendation.",
+                "facts": [{"fact": "Stores across three states.", "value": "40", "basis": "Opening"},
+                          {"fact": "Annual sales last financial year.", "value": "120 crore", "basis": "Exhibit 1"},
+                          {"fact": "Shoppers lost compared with a year earlier.", "value": "18%", "basis": "Exhibit 1"},
+                          {"fact": "A rival opened nearby in 2023.", "value": "", "basis": "Opening"}],
+                "stakeholders": [{"name": "Decision maker", "wants": "A decision the board will back."},
+                                 {"name": "Finance head", "wants": "To protect margin."}],
+                "before_class": ["What would change your mind?", "Whose interests are left out?"],
+                "check": [{"question": "How many stores does the company run?", "answer": "(Demo mode) A sentence taken from the case.", "basis": "Opening"},
+                          {"question": "What did the board ask for?", "answer": "(Demo mode) A sentence taken from the case.", "basis": "Opening"}]}
     activity = {"objective": "Apply the case", "minutes": 20, "instructions": "(Demo mode) Work in groups of four.",
                 "prompts": ["What matters most?"], "guidance": "Collect views on the board."}
     return {"activities": [{"type": "Discussion", "title": "Opening discussion", **activity},

@@ -23,6 +23,8 @@ async function viewHome() {
   const tasks = [
     ["Create your first case", "Paste a news link or upload a file.", "#/new", "Create a case", cases.length > 0],
     ["Try Case Arena", "Turn a finished case into a live class game.", "#/arena", "Open Case Arena", !!(games && games.length) || !!store.get("seen:arena")],
+    ["Review a case and mark it reviewed", "Read the quality check, then press \u201cI have reviewed it\u201d.", cases.find((c) => c.status === "ready") ? "#/case/" + cases.find((c) => c.status === "ready").id + "/quality" : "#/new", "Open a case", cases.some((c) => c.reviewed_at)],
+    ["Share a case with students", "Turn on the student link and preview what students see.", cases.find((c) => c.status === "ready") ? "#/case/" + cases.find((c) => c.status === "ready").id : "#/new", "Open a case", cases.some((c) => c.share_url)],
     ["Choose topics for case ideas", "Tell Casewright which industries you teach.", "#/monitor", "Set up topics", (state.watchCount || 0) > 0],
   ];
   const showList = !hideList && !tasks.every((t) => t[4]);
@@ -32,7 +34,7 @@ async function viewHome() {
   if (sig !== state.homeSig) {
     state.homeSig = sig;
     app.innerHTML = `${hero(`Hello, ${esc(first)}`, { sub: "Pick up where you left off, or start something new.", after: `<div class="hero-actions"><a class="btn" href="#/new">${icon("plus")} New case</a></div>` })}
-      ${showList ? `<section class="card checklist" aria-labelledby="h-start"><div class="case-head"><h2 id="h-start">Get started</h2><button type="button" class="btn quiet small" id="hideList">Hide this</button></div>
+      ${showList ? `<section class="card checklist" aria-labelledby="h-start"><div class="case-head"><h2 id="h-start">Get started <span class="muted small">${tasks.filter((t) => t[4]).length} of ${tasks.length} done</span></h2><button type="button" class="btn quiet small" id="hideList">Hide this</button></div>
         <ol class="checklist-items">${tasks.map(([t, d, href, cta, done]) => `<li class="${done ? "done" : ""}">${icon(done ? "check-circle" : "circle")}<div><b>${t}</b>${done ? `<span class="sr-only"> (done)</span>` : ""}<div class="small muted">${d}</div></div>${done ? "" : `<a class="btn ghost small" href="${href}">${cta}</a>`}</li>`).join("")}</ol></section>` : ""}
       ${doing.length ? `<section class="home-sec" aria-labelledby="h-cont"><h2 id="h-cont">Continue</h2><div class="cont-grid">${doing.map(continueCard).join("")}</div></section>` : ""}
       <div class="home-grid">
@@ -78,7 +80,7 @@ function continueCard(c) {
     ${busyNow ? `<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Writing progress"><div style="width:${pct}%"></div></div>
       <p class="small muted">${esc(c.stage || "Starting")}${c.notice ? " · " + esc(localTimes(c.notice)) : ""}</p><p class="small muted">You can leave this page. We'll tell you when it's ready.</p>
       <a class="btn ghost small" href="#/case/${esc(c.id)}">See progress</a>`
-      : `<p class="small">${esc(c.error ? String(c.error).slice(0, 140) : "Something went wrong while writing this case.")}</p><a class="btn small" href="#/case/${esc(c.id)}">Open and try again</a>`}</article>`;
+      : `<p class="small">${esc(friendlyError(c.error))}</p><a class="btn small" href="#/case/${esc(c.id)}">Open and try again</a>`}</article>`;
 }
 
 function caseRow(c, { menu = false } = {}) {
@@ -87,7 +89,7 @@ function caseRow(c, { menu = false } = {}) {
   return `<div class="case-item"><div><a href="#/case/${esc(c.id)}">${esc(c.title)}</a>
     <div class="small muted">${esc(meta)}${meta ? " · " : ""}updated ${when(c.updated_at)}</div>
     ${c.notice && (c.status === "queued" || c.status === "running") ? `<div class="small muted">${esc(localTimes(c.notice))}</div>` : ""}</div>
-    ${statusPill(c)}${menu ? rowMenu(c) : ""}</div>`;
+    ${c.share_url ? `<span class="chip shared" title="Students can open this case with the link">${icon("share", "sm")} Shared</span>` : ""}${statusPill(c)}${menu ? rowMenu(c) : ""}</div>`;
 }
 
 // The "..." menu at the end of a row. One handler for every menu on the page, set up below.

@@ -224,6 +224,35 @@ SHARE_INFOGRAPHIC = """
 ALTER TABLE cases ADD COLUMN share_infographic INTEGER NOT NULL DEFAULT 0
 """
 
+# 7: the case overview can be included in the student link.
+SHARE_SNAPSHOT = """
+ALTER TABLE cases ADD COLUMN share_snapshot INTEGER NOT NULL DEFAULT 0
+"""
+
+# 8: anonymous, aggregate use of a student link: opens per day and page, and a "was this clear?" count. No cookie,
+# address or name is stored, only totals.
+SHARE_STATS = """
+CREATE TABLE share_hits (
+  case_id TEXT NOT NULL,
+  day TEXT NOT NULL,
+  page TEXT NOT NULL,
+  n INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (case_id, day, page)
+);
+CREATE TABLE share_clear (
+  case_id TEXT NOT NULL,
+  day TEXT NOT NULL,
+  clear INTEGER NOT NULL,
+  n INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (case_id, day, clear)
+)
+"""
+
+# 10: the version of a learning material before the last change, so that one click can undo a regenerate or a removal.
+MATERIAL_UNDO = """
+ALTER TABLE case_materials ADD COLUMN previous_json TEXT
+"""
+
 # 5: Case Arena, live class games made from a finished case. Students have no account: a team (or, in
 # individual play, a single student) holds a token that is stored hashed.
 ARENA = """
@@ -384,7 +413,21 @@ CREATE INDEX idx_quiz_players_session ON quiz_players (session_id);
 CREATE INDEX idx_quiz_answers_question ON quiz_answers (session_id, q_index)
 """
 
-MIGRATIONS = [(1, "baseline", BASELINE), (2, "foundation", FOUNDATION), (3, "materials", MATERIALS), (4, "share_infographic", SHARE_INFOGRAPHIC), (5, "arena", ARENA), (6, "quiz", QUIZ)]
+# 9: emailed password reset (only a hash of the emailed token is stored) and a record that the "not shared yet"
+# reminder email was sent for a case.
+PASSWORD_RESETS = """
+CREATE TABLE password_resets (
+  token_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  created_at {float} NOT NULL,
+  expires_at {float} NOT NULL,
+  used_at {float}
+);
+CREATE INDEX idx_password_resets_user ON password_resets (user_id);
+ALTER TABLE cases ADD COLUMN nudged_at {float}
+"""
+
+MIGRATIONS = [(1, "baseline", BASELINE), (2, "foundation", FOUNDATION), (3, "materials", MATERIALS), (4, "share_infographic", SHARE_INFOGRAPHIC), (5, "arena", ARENA), (6, "quiz", QUIZ), (7, "share_snapshot", SHARE_SNAPSHOT), (8, "share_stats", SHARE_STATS), (9, "password_resets", PASSWORD_RESETS), (10, "material_undo", MATERIAL_UNDO)]
 
 
 def statements(script: str, dialect: str) -> list[str]:

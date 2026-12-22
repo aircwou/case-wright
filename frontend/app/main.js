@@ -3,7 +3,7 @@
 /* ------------------------------------------------------------------ router */
 const routes = [
   [/^#\/login$/, viewLogin, true], [/^#\/register(?:\/([^/]+))?$/, viewRegister, true], [/^#\/s\/([^/]+)(?:\/(\w+))?$/, viewShared, true],
-  [/^#\/privacy$/, viewPrivacy, true],
+  [/^#\/privacy$/, viewPrivacy, true], [/^#\/forgot$/, viewForgot, true], [/^#\/reset\/([\w-]+)$/, (t) => viewReset(t), true],
   // Case Arena: students and the classroom projector have no account, so these are public.
   [/^#\/arena\/(\w+)\/screen\?k=(\w+)$/, (id, k) => Arena.viewScreen(id, k), true], [/^#\/play(?:\/(\w*))?$/, (code) => Arena.viewPlay(code), true],
   // Live quiz: players and the projector have no account. Listed before the case routes, which would match #/case/ID/quiz.
@@ -70,8 +70,10 @@ async function router() {
     window.scrollTo(0, 0);
     try { await fn(...m.slice(1)); } catch (e) { app.innerHTML = `${hero("Sorry, that didn't work")}<div class="card"><p>${esc(e.message)}</p><a class="btn" href="#/">Go home</a></div>`; }
     // Tell screen-reader users the page changed: new title, focus on the page heading.
-    const h1 = app.querySelector?.("h1");
-    const title = h1 ? h1.textContent.trim() : "";
+    // Student pages share one heading (the case title), so they are named by the page that is open: "Exhibits · Case title".
+    const pageName = h.startsWith("#/s/") && state.student?.pageTitle;
+    const h1 = (pageName && app.querySelector?.(".s-page.on h2")) || app.querySelector?.("h1");
+    const title = pageName || (h1 ? h1.textContent.trim() : "");
     document.title = title ? title + " · Casewright" : "Casewright";
     if (h1?.focus) { h1.setAttribute("tabindex", "-1"); h1.focus({ preventScroll: true }); } else app.focus({ preventScroll: true });
     if (title) announce(title);

@@ -129,6 +129,14 @@ def card(name: str, fun: dict, now: float) -> dict | None:
 
 
 GALLERY_MAX = 12
+AFTER_END = 600       # fun options stay available this many seconds after the game ends
+
+
+def left_after_end(finished: bool, ended_at, now: float) -> int | None:
+    """Seconds the fun options stay open after the game ended (0 once closed), or None while the game is still running."""
+    if not finished:
+        return None
+    return max(0, int(AFTER_END - (now - float(ended_at or 0))))
 
 
 def gallery(rows: list[tuple[str, dict]]) -> list[dict]:
@@ -139,7 +147,7 @@ def gallery(rows: list[tuple[str, dict]]) -> list[dict]:
     for n, f in marked[:GALLERY_MAX]:
         st = _stamp(f)
         shown_name = shown(n, f)
-        item = {"name": shown_name, "kind": f.get("stamp") if st else "idcard",
+        item = {"name": shown_name, "kind": f.get("stamp") if st else "idcard", "pill": (st or {"pill": "RENAMED"})["pill"],
                 "caption": (st or STAMPS["idcard"])["caption"].replace("{name}", shown_name)}
         if st and st.get("img"):
             item["img"] = IMG + st["img"]

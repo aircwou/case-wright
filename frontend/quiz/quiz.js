@@ -263,8 +263,8 @@ const Quiz = (() => {
       board: ["next", "arrow-right", last() ? "Finish and show the podium" : "Next question"] }[d.status]);
     function playersHtml() {
       return d.players_list && d.players_list.length ? `<ul class="qz-players">${d.players_list.map((p) => `<li><span class="qz-pname">${esc(p.name)}${p.shown && p.shown !== p.name ? ` <span class="muted small">shown as ${esc(p.shown)}</span>` : ""}${Fun.badge(p.fun)}${Fun.chip(p)}</span>${d.status === "lobby" ? "" : `<span class="tnum small muted">${p.score} points</span>`}${d.status === "question" ? `<span class="small ${p.answered ? "" : "muted"}">${ico(p.answered ? "check" : "clock")} ${p.answered ? "Answered" : "Waiting"}</span>` : ""}
-        ${Fun.on() ? `<button class="btn quiet small" type="button" data-fun="${esc(p.id)}" aria-label="Roast ${esc(p.name)}">😏 Roast</button>` : ""}
-        <button class="btn quiet danger small" type="button" data-rm="${esc(p.id)}" aria-label="Remove ${esc(p.name)}">${ico("x")}</button></li>`).join("")}</ul>` : `<p class="muted">Nobody has joined yet.</p>`;
+        ${Fun.on() && !Fun.closed(d.fun_gallery) ? `<button class="btn quiet small" type="button" data-fun="${esc(p.id)}" aria-label="Roast ${esc(p.name)}">😏 Roast</button>` : ""}
+        ${d.status === "finished" ? "" : `<button class="btn quiet danger small" type="button" data-rm="${esc(p.id)}" aria-label="Remove ${esc(p.name)}">${ico("x")}</button>`}</li>`).join("")}</ul>` : `<p class="muted">Nobody has joined yet.</p>`;
     }
     function boardHtml(rows) {
       return `<ol class="qz-board">${rows.slice(0, 10).map((r) => `<li><span class="qz-rank tnum">${esc(ordinal(r.rank))}</span><span class="qz-pname">${esc(r.name)}${Fun.badge(r.fun)}</span>${moveHtml(r.moved)}<b class="tnum">${r.score}</b></li>`).join("")}</ol>`;
@@ -290,14 +290,17 @@ const Quiz = (() => {
       } else if (shown("board")) {
         body = `<section class="card" aria-labelledby="h-lb"><h2 id="h-lb">Leaderboard after question ${d.question.index + 1}</h2>${boardHtml(d.leaderboard)}</section>`;
       } else {
-        body = `<section class="card" aria-labelledby="h-fin"><h2 id="h-fin">Final results</h2>${d.leaderboard.length ? boardHtml(d.leaderboard) : `<p class="muted">Nobody played.</p>`}</section>`;
+        const win = (d.leaderboard || []).filter((r) => r.rank === 1);
+        body = `<section class="card" aria-labelledby="h-fin"><h2 id="h-fin">Final results</h2>${win.length && win[0].score > 0 ? `<p class="qz-winner">${ico("trophy")} <b>Winner${win.length > 1 ? "s" : ""}: ${win.map((r) => esc(r.name)).join(", ")}</b> <span class="tnum muted">${win[0].score} points</span></p>` : ""}${d.leaderboard.length ? boardHtml(d.leaderboard) : `<p class="muted">Nobody played.</p>`}</section>`;
       }
       const actions = d.status === "finished" ? `<div class="actions"><a class="btn" href="#/quiz">Back to live quizzes</a></div>` : `<div class="actions qz-actions">${p ? `<button class="btn qz-main" id="qzMain" type="button"${p[3] ? " disabled" : ""}>${ico(p[1])} ${p[2]}</button>` : ""}
         ${shown("reveal") ? `<button class="btn ghost" id="qzNext" type="button">${ico("arrow-right")} ${last() ? "Finish the quiz" : "Next question"}</button>` : ""}
         ${shown("question") ? `<button class="btn ghost" id="qzSkip" type="button">${ico("arrow-right")} Skip this question</button>` : ""}
         <button class="btn ghost danger" id="qzEnd" type="button">${ico("stop")} End the quiz</button></div>
         ${shown("lobby") && d.players < 1 ? `<p class="small muted">The Start button wakes up when the first player joins.</p>` : ""}`;
-      app.innerHTML = `${top}<p class="small qz-conn" id="qzConn" role="status"></p>${body}${actions}
+      // The player list, Fun mode and the gallery stay available in every state, including after the game has ended.
+      const playersCard = shown("lobby") || !d.players_list ? "" : `<section class="card" aria-labelledby="h-pl2"><h2 id="h-pl2">Players: <span class="tnum">${d.players}</span></h2>${Fun.toggle(d.fun_gallery)}<div id="qzPlayers">${playersHtml()}</div></section>`;
+      app.innerHTML = `${top}<p class="small qz-conn" id="qzConn" role="status"></p>${body}${d.status === "finished" ? playersCard + actions : actions + playersCard}
         <details class="card qz-keys"><summary>Keyboard shortcuts</summary><dl class="ar-dl"><dt><kbd>N</kbd></dt><dd>The big button: start, show the answer, show the leaderboard, next question</dd><dt><kbd>L</kbd></dt><dd>Show the leaderboard (after the answer)</dd><dt><kbd>S</kbd></dt><dd>Skip the question that is running</dd><dt><kbd>E</kbd></dt><dd>End the quiz (asks first)</dd></dl></details>`;
       wire(); setConn(wsOn);
     }
@@ -407,7 +410,7 @@ const Quiz = (() => {
     const load = async () => { d = await pub(`/api/quiz/screen/${sid}${kq}`); if (state.nav === nav) draw(); };
     try { await load(); } catch (e) { app.innerHTML = `<div class="qz-stage"><h1 class="stg-err">${esc(e.message)}</h1></div>`; return; }
     function draw() {
-      Fun.showCard(d.card); Fun.showGallery(d.gallery);
+      Fun.showCard(d.card); Fun.showGallery(d.gallery, false, d.gallery_left);
       const sig = [d.status, d.q_idx, d.rev].join("|"), q = d.question;
       if (sig === key) { // same screen: only the live numbers change
         const set = (id, v) => { const el = $(id); if (el && el.textContent !== String(v)) el.textContent = v; };

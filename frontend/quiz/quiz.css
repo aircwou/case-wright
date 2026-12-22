@@ -93,3 +93,11 @@ button.qz-opt.is-chosen:disabled { background: var(--info-bg); }
 .qz-verdict { display: flex; align-items: center; gap: var(--sp-3); } .qz-verdict h1 { margin: 0; } .qz-verdict .icon.lg { width: 40px; height: 40px; }
 .qz-pts { font-size: var(--fs-display); line-height: 1.1; font-weight: 800; margin: var(--sp-2) 0; }
 .qz-wait2 { text-align: center; margin-top: var(--sp-4); }
+
+.qz-winner { display: flex; gap: .5rem; align-items: center; margin: 0 0 .75rem; padding: .6rem .8rem; border-radius: 10px; background: color-mix(in srgb, #ffd400 22%, transparent); font-size: 1.05rem; }
+
+/* the host's player list with fun marks needs room for a stand-in name, a stamp and two buttons */
+.qz-players { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
+.qz-players li { flex-wrap: wrap; }
+.qz-players .qz-pname { flex: 1 1 11rem; }
+.qz-players .qz-pname > .muted { display: block; }

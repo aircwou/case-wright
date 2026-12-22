@@ -68,7 +68,7 @@ def test_a_team_mark_shows_on_the_arena_screen(app_client):
     assert c.post(f"/api/arena/sessions/{sid}/gallery", json={"on": True}).json()["on"] is True
     wall = _team_client().get(f"/api/arena/screen/{sid}", params={"k": key}).json()["gallery"]
     assert [w["name"] for w in wall] == [shown] and wall[0]["kind"] == "breaking"
-    assert c.get(f"/api/arena/sessions/{sid}").json()["fun_gallery"] == {"on": True, "count": 1}
+    assert c.get(f"/api/arena/sessions/{sid}").json()["fun_gallery"] == {"on": True, "count": 1, "left": None}
     c.post(f"/api/arena/sessions/{sid}/gallery", json={"on": False})
     assert c.post(url, json={"clear": True}).json()["fun"] is None
 
@@ -98,10 +98,36 @@ def test_the_gallery_wall_lists_every_marked_player_until_the_host_hides_it(prof
     c.post(f"/api/quiz/sessions/{sid}/players/{a.player['id']}/fun", json={"stamp": "wanted"})
     c.post(f"/api/quiz/sessions/{sid}/players/{d.player['id']}/fun", json={"rename": True})
     assert "gallery" not in screen()                                             # off until the host shows it
-    assert _host(c, sid)["fun_gallery"] == {"on": False, "count": 2}
+    assert _host(c, sid)["fun_gallery"] == {"on": False, "count": 2, "left": None}
     assert c.post(f"/api/quiz/sessions/{sid}/gallery", json={"on": True}).json()["on"] is True
     wall = screen()["gallery"]
     assert [w["kind"] for w in wall] == ["wanted", "idcard"] and all("Meera" not in w["name"] for w in wall)
     assert _anon().post(f"/api/quiz/sessions/{sid}/gallery", json={"on": True}).status_code in (401, 403)
     c.post(f"/api/quiz/sessions/{sid}/gallery", json={"on": False})
     assert "gallery" not in screen() and _host(c, sid)["fun_gallery"]["on"] is False
+
+
+def test_fun_options_close_ten_minutes_after_the_game_ends(prof):
+    c, cid = prof
+    sid, h, (a, b) = _game(c, cid, names=("Goku99", "Meera"))
+    _act(c, sid, "start")
+    key = _host(c, sid)["screen_key"]
+    assert _host(c, sid)["fun_gallery"]["left"] is None                      # still running: no countdown
+    _act(c, sid, "end")
+    left = _host(c, sid)["fun_gallery"]["left"]
+    assert 590 <= left <= 600                                                 # just ended: about ten minutes left
+    url = f"/api/quiz/sessions/{sid}/players/{a.player['id']}/fun"
+    assert c.post(url, json={"stamp": "wanted"}).status_code == 200
+    assert c.post(f"/api/quiz/sessions/{sid}/gallery", json={"on": True}).status_code == 200
+    scr = _anon().get(f"/api/quiz/screen/{sid}", params={"k": key}).json()
+    assert scr["gallery"] and 0 < scr["gallery_left"] <= 600
+    # eleven minutes later everything is closed, but a mark can still be taken off
+    row = db.q1("SELECT state_json FROM quiz_sessions WHERE id=?", (sid,))
+    st = db.loads(row["state_json"], {})
+    st["ended_at"] = db.now() - 660
+    db.ex("UPDATE quiz_sessions SET state_json=? WHERE id=?", (db.dumps(st), sid))
+    assert _host(c, sid)["fun_gallery"]["left"] == 0
+    assert c.post(url, json={"stamp": "fir"}).status_code == 409
+    assert c.post(f"/api/quiz/sessions/{sid}/gallery", json={"on": True}).status_code == 409
+    assert "gallery" not in _anon().get(f"/api/quiz/screen/{sid}", params={"k": key}).json()   # the wall comes down by itself
+    assert c.post(url, json={"clear": True}).status_code == 200

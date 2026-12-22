@@ -11,6 +11,7 @@ from .arena_session import (
     LIVE_SETTINGS,
     _bp,
     _bump,
+    _fun_left,
     _event,
     _fresh,
     _host_view,
@@ -289,6 +290,7 @@ def host_action(sid, body, request, user):
                                 for r in arena.leaderboard(dict(s, state_json=db.dumps(st)), True)["rows"]]
             st["revealed"] = sorted(set(st.get("revealed") or []) | set(played))
             st["debrief"] = {"status": "running"}
+            st["ended_at"] = db.now()
             st["audience"] = dict(st.get("audience") or {}, open=False) if st.get("audience") else None
             t.execute("""UPDATE arena_sessions SET status='ended', round_state=CASE WHEN round_state IN ('open','paused')
                          THEN 'locked' ELSE round_state END, leaderboard_hidden=0 WHERE id=?""", (sid,))
@@ -369,6 +371,8 @@ def set_gallery(sid, on, user):
     _own_session(sid, user)
     with db.tx() as t:
         s = t.q1("SELECT * FROM arena_sessions WHERE id=?", (sid,))
+        if on and _fun_left(s) == 0:
+            raise HTTPException(409, "Fun mode closes 10 minutes after the game ends.")
         st = db.loads(s.get("state_json"), {}) or {}
         st["gallery"] = bool(on)
         t.execute("UPDATE arena_sessions SET state_json=? WHERE id=?", (db.dumps(st), sid))
@@ -383,6 +387,8 @@ def set_fun(sid, team_id, body, user):
         team = t.q1("SELECT id, name, fun_json FROM arena_teams WHERE id=? AND session_id=?", (team_id, sid))
         if not team:
             raise HTTPException(404, "Team not found.")
+        if not body.clear and _fun_left(t.q1("SELECT * FROM arena_sessions WHERE id=?", (sid,))) == 0:
+            raise HTTPException(409, "Fun mode closes 10 minutes after the game ends.")
         taken = {r["name"] for r in t.q("SELECT name FROM arena_teams WHERE session_id=?", (sid,))}
         new = fun.change(fun.parse(team["fun_json"]), team_id, db.now(), stamp=body.stamp, rename=body.rename,
                          card_now=body.card, clear=body.clear, taken=taken)

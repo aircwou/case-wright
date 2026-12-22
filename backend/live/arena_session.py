@@ -520,7 +520,7 @@ def _host_view(s: dict, request: object | None) -> dict:
                       "effective": {"id": e["id"], "source": e["source"], "status": e["status"],
                                     "quality": e["quality"], "approved": bool(e["approved"])} if e else None})
     out["teams_detail"] = tlist
-    out["fun_gallery"] = {"on": bool(_st(s).get("gallery")),
+    out["fun_gallery"] = {"on": bool(_st(s).get("gallery")), "left": _fun_left(s),
                           "count": len(fun.gallery([(t["name"], fun.parse(t.get("fun_json"))) for t in teams]))}
     out["leaderboard"] = arena.leaderboard(s, visible_only=False)
     out["leaderboard_visible"] = arena.leaderboard(s, visible_only=True)
@@ -595,6 +595,11 @@ def _board_public(s: dict) -> dict | None:
     return {"rows": rows, "highlights": b["highlights"], "counted_rounds": b["counted_rounds"]}
 
 
+def _fun_left(s: dict) -> int | None:
+    """How long the fun options stay open after the game ends (None while it is running)."""
+    return fun.left_after_end(s["status"] == "ended", _st(s).get("ended_at") or s.get("updated_at"), db.now())
+
+
 def _skin_screen(out: dict, teams: list[dict]) -> None:
     """Apply the host's playful marks to the projector: stand-in names everywhere a team name is shown, a stamp beside
     it, and the newest meme card."""
@@ -663,8 +668,10 @@ def _screen_view(s: dict, request: object | None) -> dict:
         out["disclaimer"] = arena.SCORE_DISCLAIMER
         out["reflection_prompt"] = arena.REFLECTION_PROMPT
     _skin_screen(out, teams)
-    if st.get("gallery"):
+    left = _fun_left(s)
+    if st.get("gallery") and left != 0:
         out["gallery"] = fun.gallery([(t["name"], fun.parse(t.get("fun_json"))) for t in teams])
+        out["gallery_left"] = left
     return out
 
 

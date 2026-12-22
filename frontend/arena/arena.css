@@ -287,3 +287,5 @@ body.arena-play #toast { bottom: calc(96px + var(--safe-bottom)); }
 /* sticky bars on the player screen never cover the field or button that has keyboard focus */
 html:has(.ar-play) { scroll-padding-top: 130px; scroll-padding-bottom: 160px; }
 .ar-play :is(a, button, input, select, textarea, summary):focus-visible { scroll-margin-top: 130px; scroll-margin-bottom: 160px; }
+
+.ar-winner { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: 0 0 .75rem; padding: .6rem .8rem; border-radius: 10px; background: color-mix(in srgb, #ffd400 22%, transparent); }

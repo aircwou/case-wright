@@ -49,7 +49,7 @@
   }
   function drawScreen(d, sid, key) {
     const calm = d.calm, r = d.round, b = d.leaderboard;
-    Fun.showCard(d.card, d.calm); Fun.showGallery(d.gallery, d.calm);
+    Fun.showCard(d.card, d.calm); Fun.showGallery(d.gallery, d.calm, d.gallery_left);
     const rankChange = P.prev && P.prev.rev !== d.rev;
     P.prev = d;
     // big classes (25+ players): a running count instead of name tiles, because names would drop below 32 px

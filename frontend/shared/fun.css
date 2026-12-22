@@ -210,3 +210,15 @@
 .fk-fir { padding-bottom: 3.4em; }
 .fk-fir .fk-result { margin-top: .7em; margin-bottom: .9em; }
 .fk-tape { bottom: .9em; }
+
+/* after the game: the gallery becomes a strip, so the winner and the leaderboard stay visible above it */
+.fun-gal.strip { inset: auto 0 0 0; display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 2vw; padding: 1.2vh 2vw; background: linear-gradient(0deg, rgba(11, 13, 26, .96), rgba(11, 13, 26, .86)); border-top: .3vh solid #ffd400; animation: fun-in .4s both; }
+.fun-strip-h { flex: none; font-weight: 900; text-transform: uppercase; letter-spacing: .04em; font-size: min(1.6vw, 2.8vh); color: #ffd400; }
+.fun-strip-run { overflow: hidden; flex: 1; mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent); }
+.fun-strip-in { display: inline-flex; gap: 3vw; white-space: nowrap; animation: fun-run 26s linear infinite; padding-left: 2vw; }
+.fun-chip { font-size: min(1.9vw, 3.4vh); color: #fff; display: inline-flex; align-items: center; }
+.fun-chip .fun-pill { font-size: .55em; margin: 0 .7em 0 0; }
+@keyframes fun-run { to { transform: translateX(-50%); } }
+.fun-gal.strip.calm .fun-strip-in { animation: none; }
+body.fun-strip .qz-stage, body.fun-strip .ar-screen { padding-bottom: 13vh; }
+@media (prefers-reduced-motion: reduce) { .fun-strip-in { animation: none; } }

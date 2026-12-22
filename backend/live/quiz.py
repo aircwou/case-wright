@@ -394,7 +394,13 @@ def _open_question(t, s: dict, i: int) -> None:
 
 def _finish(t, s: dict) -> None:
     t.execute("UPDATE quiz_sessions SET status='finished' WHERE id=?", (s["id"],))
+    _save_state(t, s["id"], dict(_st(s), ended_at=db.now()))
     _bump(t, s["id"])
+
+
+def _fun_left(s: dict) -> int | None:
+    """How long the fun options stay open after the quiz ends (None while it is running)."""
+    return fun.left_after_end(s["status"] == "finished", _st(s).get("ended_at") or s.get("updated_at"), db.now())
 
 
 def _due(s: dict, t=None) -> bool:
@@ -596,6 +602,8 @@ def set_gallery(sid: str, on: bool) -> dict:
         s = _fresh(t, sid)
         if not s:
             raise QuizError("Quiz not found.", 404)
+        if on and _fun_left(s) == 0:
+            raise QuizError("Fun mode closes 10 minutes after the quiz ends.", 409)
         st = _st(s)
         st["gallery"] = bool(on)
         _save_state(t, sid, st)
@@ -614,6 +622,8 @@ def set_fun(sid: str, pid: str, *, stamp, rename: bool, card: bool, clear: bool)
         p = t.q1("SELECT id, name, fun_json FROM quiz_players WHERE id=? AND session_id=?", (pid, sid))
         if not p:
             raise QuizError("Player not found.", 404)
+        if not clear and _fun_left(_fresh(t, sid)) == 0:
+            raise QuizError("Fun mode closes 10 minutes after the quiz ends.", 409)
         taken = {r["name"] for r in t.q("SELECT name FROM quiz_players WHERE session_id=?", (sid,))}
         new = fun.change(fun.parse(p["fun_json"]), pid, db.now(), stamp=stamp, rename=rename, card_now=card, clear=clear, taken=taken)
         t.execute("UPDATE quiz_players SET fun_json=? WHERE id=?", (db.dumps(new) if new else None, pid))
@@ -695,7 +705,7 @@ def host_view(s: dict, url: str) -> dict:
                            "fun": fun.public(r["name"], fun.parse(r["fun_json"])), "shown": fun.shown(r["name"], fun.parse(r["fun_json"])),
                            "suggest": fun.suggest(r["name"])} for r in board]
     out["answered"] = len(answered)
-    out["fun_gallery"] = {"on": bool(st.get("gallery")), "count": len(fun.gallery(_gallery_rows(sid)))}
+    out["fun_gallery"] = {"on": bool(st.get("gallery")), "count": len(fun.gallery(_gallery_rows(sid))), "left": _fun_left(s)}
     if q:
         out["question"] = _public_question(s, q, True)
         if s["status"] in ("reveal", "board", "finished"):
@@ -730,8 +740,10 @@ def screen_view(s: dict, url: str) -> dict:
     c = fun.newest_card(rows, db.now())
     if c:
         out["card"] = c
-    if _st(s).get("gallery"):
+    left = _fun_left(s)
+    if _st(s).get("gallery") and left != 0:
         out["gallery"] = fun.gallery(rows)
+        out["gallery_left"] = left
     return out
 
 

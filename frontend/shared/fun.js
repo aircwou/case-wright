@@ -11,7 +11,8 @@ const Fun = (() => {
   const e = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const kindOf = (k) => (/^[a-z0-9_-]+$/.test(k || "") ? k : "fir");
   const badge = (f) => (f && f.pill ? `<span class="fun-pill fp-${kindOf(f.stamp)}" title="${e(f.label)}">${e(f.pill)}</span>` : "");
-  const toggle = (g) => `<div class="fun-bar"><label class="fun-toggle"><input type="checkbox" id="funOn" ${on() ? "checked" : ""}> Fun mode <span class="muted small">(roast odd names with stamps and cards)</span></label>${on() && g ? `<button type="button" class="btn ${g.on ? "" : "ghost"} small" id="funGal" data-on="${g.on ? 1 : 0}" ${g.on || g.count ? "" : "disabled"}>${g.on ? "Hide the gallery from the projector" : `Show the gallery on the projector (${g.count})`}</button>` : ""}</div>`;
+  const closed = (g) => !!g && g.left === 0;     // 10 minutes after the game ended
+  const toggle = (g) => closed(g) ? `<p class="muted small fun-note">Fun mode closed 10 minutes after the game ended.</p>` : `<div class="fun-bar"><label class="fun-toggle"><input type="checkbox" id="funOn" ${on() ? "checked" : ""}> Fun mode <span class="muted small">(roast odd names with stamps and cards)</span></label>${on() && g ? `<button type="button" class="btn ${g.on ? "" : "ghost"} small" id="funGal" data-on="${g.on ? 1 : 0}" ${g.on || g.count ? "" : "disabled"}>${g.on ? "Hide the gallery from the projector" : `Show the gallery on the projector (${g.count})`}</button>` : ""}${g && g.left != null ? `<span class="muted small fun-note">Closes in about ${Math.max(1, Math.ceil(g.left / 60))} min</span>` : ""}</div>`;
   /* Wire the gallery button: url is the session's gallery endpoint. */
   const wireGallery = (url, api, then) => {
     const b = document.getElementById("funGal"); if (!b) return;
@@ -91,12 +92,27 @@ const Fun = (() => {
   }
 
   /* The gallery wall: everyone the host marked, together, until the host takes it down. items: [{name, kind, caption, img}]. */
-  function showGallery(items, calm) {
+  let galTimer = null;
+  function showGallery(items, calm, left) {
     const old = document.querySelector(".fun-gal");
-    if (!items || !items.length) { if (old) old.remove(); return; }
+    clearTimeout(galTimer);
+    if (items && items.length && left != null) galTimer = setTimeout(() => showGallery(null), left * 1000);   // after the game, the wall comes down by itself
+    if (!items || !items.length) { if (old) old.remove(); document.body.classList.remove("fun-strip"); return; }
     const sig = JSON.stringify(items);
     if (old && old.dataset.sig === sig) return;
     if (old) old.remove();
+    document.body.classList.toggle("fun-strip", left != null);
+    if (left != null) {   // the game is over: a strip along the bottom, so the winner and the leaderboard stay on screen
+      const strip = document.createElement("div");
+      strip.className = "fun-gal strip" + (calm ? " calm" : "");
+      strip.dataset.sig = sig;
+      strip.setAttribute("role", "region");
+      strip.setAttribute("aria-label", "Gallery of names the teacher marked");
+      const chips = items.map((it) => `<span class="fun-chip">${badge({ stamp: it.kind, pill: it.pill, label: it.pill })}<b>${e(it.name)}</b></span>`).join("");
+      strip.innerHTML = `<span class="fun-strip-h">Hall of Sasta Naam</span><div class="fun-strip-run"><div class="fun-strip-in">${chips}${items.length > 2 ? chips : ""}</div></div>`;
+      document.body.appendChild(strip);
+      return;
+    }
     const n = items.length, cols = n <= 2 ? n : n <= 6 ? 3 : 4, rows = Math.ceil(n / cols);
     const el = document.createElement("div");
     el.className = "fun-gal" + (calm ? " calm" : "");
@@ -119,5 +135,5 @@ const Fun = (() => {
       if (m) li.insertAdjacentHTML("beforeend", badge(m));
     });
   }
-  return { on, set, badge, toggle, wireGallery, chip, menu, showCard, showGallery, markWall };
+  return { on, set, closed, badge, toggle, wireGallery, chip, menu, showCard, showGallery, markWall };
 })();

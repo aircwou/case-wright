@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: >
-          curl --fail --max-time 180 --retry 3 --retry-delay 30 --retry-all-errors
+          curl --fail --max-time 180 --retry 10 --retry-delay 30 --retry-max-time 600 --retry-all-errors
           -X POST -H "X-Cron-Token: $CRON_TOKEN" "$CASEWRIGHT_URL/api/cron/scan"
         env:
           CRON_TOKEN: ${{ secrets.CRON_TOKEN }}
